@@ -33,12 +33,12 @@ npm run dev
 6. In the lab UI → Playground: paste App ID, App Secret, Embedded Signup config ID.  
    These are saved in Postgres (`LabPlatformSettings`) so they survive Render redeploys.  
    Secrets are encrypted at rest.
-6. Set a public HTTPS URL (cloudflared / Render) as `PUBLIC_BASE_URL`.
-7. WhatsApp → Configuration → Callback URL:
-   - `https://YOUR_PUBLIC_HOST/api/webhooks/whatsapp`
+7. Set Public base URL to your API host, e.g. `https://whatsapp-meta-api.onrender.com`.
+8. WhatsApp → Configuration → Callback URL:
+   - `https://whatsapp-meta-api.onrender.com/api/webhooks/whatsapp`
    - Verify token = `WHATSAPP_VERIFY_TOKEN`
-8. Subscribe webhook fields: `messages`, `message_template_status_update` (and account updates as needed).
-9. For local signature testing without Meta, set `WHATSAPP_WEBHOOK_SKIP_SIGNATURE=1` (never in production).
+9. Subscribe webhook fields: `messages`, `message_template_status_update` (and account updates as needed).
+10. For local signature testing without Meta, set `WHATSAPP_WEBHOOK_SKIP_SIGNATURE=1` (never in production).
 
 ## Connect a shop (easy path for owners)
 
