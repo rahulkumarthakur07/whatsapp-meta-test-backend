@@ -99,6 +99,16 @@ export async function bootstrapMultiTenant(app, opts) {
     getMetaApp: opts.getMetaApp,
     verifyToken: opts.verifyToken,
   })
+  // Public health must be registered before the auth-gated WhatsApp router.
+  app.get('/api/v1/health', (_req, res) => {
+    res.json({
+      ok: true,
+      mode: 'multi-tenant-whatsapp',
+      queue: getQueueMode(),
+      database: 'prisma-postgres',
+      timestamp: new Date().toISOString(),
+    })
+  })
   // Auth routes first (login/register public); WhatsApp routes require Bearer token.
   app.use('/api/v1', v1Auth)
   app.use('/api/v1', v1)
@@ -148,16 +158,6 @@ export async function bootstrapMultiTenant(app, opts) {
   // Keep legacy lab paths
   app.get('/webhooks/whatsapp', handleWebhookGet)
   app.post('/webhooks/whatsapp', handleWebhookPost)
-
-  app.get('/api/v1/health', (_req, res) => {
-    res.json({
-      ok: true,
-      mode: 'multi-tenant-whatsapp',
-      queue: getQueueMode(),
-      database: 'prisma-postgres',
-      timestamp: new Date().toISOString(),
-    })
-  })
 
   const server = http.createServer(app)
   socketHub = createSocketHub(server)
