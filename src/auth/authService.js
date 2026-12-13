@@ -186,6 +186,61 @@ export function createAuthService(prisma) {
     return users.map(publicUser)
   }
 
+  function isDevLoginEnabled() {
+    const flag = String(process.env.LAB_ALLOW_DEV_LOGIN || '1').trim().toLowerCase()
+    return flag !== '0' && flag !== 'false' && flag !== 'off'
+  }
+
+  /**
+   * Testing shortcut: issue a JWT for SUPERADMIN or BUSINESS_OWNER without a password.
+   * Disabled when LAB_ALLOW_DEV_LOGIN=0.
+   */
+  async function devQuickLogin(roleRaw) {
+    if (!isDevLoginEnabled()) {
+      return { ok: false, error: 'Dev quick login is disabled', status: 403 }
+    }
+    const role = String(roleRaw || '').trim().toUpperCase()
+    if (role === 'SUPERADMIN' || role === 'ADMIN') {
+      await ensureSuperadminFromEnv()
+      const user = await prisma.labUser.findFirst({
+        where: { role: 'SUPERADMIN', isActive: true },
+        include: { business: true, staffProfile: true },
+        orderBy: { createdAt: 'asc' },
+      })
+      if (!user) {
+        return {
+          ok: false,
+          error: 'No Superadmin yet. Set LAB_SUPERADMIN_EMAIL/PASSWORD or bootstrap once.',
+          status: 404,
+        }
+      }
+      return { ok: true, ...issueToken(user), note: 'Dev login as SUPERADMIN' }
+    }
+
+    if (role === 'BUSINESS' || role === 'BUSINESS_OWNER' || role === 'OWNER') {
+      let user = await prisma.labUser.findFirst({
+        where: { role: 'BUSINESS_OWNER', isActive: true },
+        include: { business: true, staffProfile: true },
+        orderBy: { createdAt: 'asc' },
+      })
+      if (!user) {
+        const created = await registerBusiness({
+          email: 'demo-owner@lab.local',
+          password: 'DemoOwner123!',
+          name: 'Demo Owner',
+          businessName: 'Demo Cafe',
+          mainBranchName: 'Main',
+          city: 'Kathmandu',
+        })
+        if (!created.ok) return created
+        return { ...created, note: 'Dev login as new demo business owner' }
+      }
+      return { ok: true, ...issueToken(user), note: 'Dev login as BUSINESS_OWNER' }
+    }
+
+    return { ok: false, error: 'role must be admin or business', status: 400 }
+  }
+
   return {
     login,
     registerBusiness,
@@ -194,5 +249,7 @@ export function createAuthService(prisma) {
     adminCreateBusiness,
     listUsers,
     issueToken,
+    isDevLoginEnabled,
+    devQuickLogin,
   }
 }

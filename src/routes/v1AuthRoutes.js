@@ -17,6 +17,17 @@ export function createV1AuthRouter(deps) {
     res.json(result)
   })
 
+  /** Testing: one-click login as SUPERADMIN or BUSINESS_OWNER (LAB_ALLOW_DEV_LOGIN). */
+  router.get('/auth/dev-login-status', (_req, res) => {
+    res.json({ ok: true, enabled: auth.isDevLoginEnabled() })
+  })
+
+  router.post('/auth/dev-login', async (req, res) => {
+    const result = await auth.devQuickLogin(req.body?.role || req.query?.role)
+    if (!result.ok) return res.status(result.status || 403).json(result)
+    res.json(result)
+  })
+
   /** First-time only: create SUPERADMIN when none exist. */
   router.post('/auth/bootstrap-superadmin', async (req, res) => {
     const result = await auth.bootstrapSuperadmin(req.body || {})

@@ -38,8 +38,19 @@ Or use the UI **First superadmin** once (`POST /api/v1/auth/bootstrap-superadmin
 | Method | Path | Auth |
 | --- | --- | --- |
 | POST | `/api/v1/auth/login` | Public |
+| POST | `/api/v1/auth/dev-login` | Public when `LAB_ALLOW_DEV_LOGIN` is on (default). Body `{ "role": "admin" \| "business" }` |
+| GET | `/api/v1/auth/dev-login-status` | Public - whether one-click login is enabled |
 | POST | `/api/v1/auth/register-business` | Public (creates owner + business) |
 | POST | `/api/v1/auth/bootstrap-superadmin` | Public only if zero superadmins |
+
+### Testing shortcuts
+
+Login screen buttons **Login as admin** / **Login as business** call `POST /api/v1/auth/dev-login`.
+
+- Admin → first SUPERADMIN (seeds from `LAB_SUPERADMIN_*` if needed)
+- Business → first BUSINESS_OWNER, or creates `demo-owner@lab.local` / Demo Cafe
+
+Set `LAB_ALLOW_DEV_LOGIN=0` on Render when you want these off.
 | GET | `/api/v1/auth/me` | Bearer |
 | GET | `/api/v1/auth/users` | Bearer |
 | POST | `/api/v1/auth/admin/businesses` | SUPERADMIN |
