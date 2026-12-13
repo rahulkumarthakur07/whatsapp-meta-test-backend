@@ -3,7 +3,7 @@
  * Browser runs FB.login(config_id); server exchanges code for a business token.
  */
 
-const DEFAULT_API_VERSION = 'v21.0'
+const DEFAULT_API_VERSION = 'v22.0'
 
 /**
  * Prove App ID + App Secret are a matching pair (does not burn an OAuth code).

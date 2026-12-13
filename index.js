@@ -91,7 +91,7 @@ const businessStore = createBusinessStore(DATA_DIR)
 
 const app = express()
 const PORT = Number(process.env.PORT || 3001)
-const API_VERSION = String(process.env.WHATSAPP_API_VERSION || 'v21.0').replace(/^\/+|\/+$/g, '')
+const API_VERSION = String(process.env.WHATSAPP_API_VERSION || 'v22.0').replace(/^\/+|\/+$/g, '')
 const VERIFY_TOKEN =
   String(process.env.WHATSAPP_VERIFY_TOKEN || 'mero_whatsapp_webhook_secret_2026').trim() ||
   'mero_whatsapp_webhook_secret_2026'
