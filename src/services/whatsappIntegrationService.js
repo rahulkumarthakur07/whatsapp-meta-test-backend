@@ -84,9 +84,18 @@ export function createWhatsAppIntegrationService(deps) {
       appId: meta.metaAppId,
       appSecret: meta.metaAppSecret,
       code: opts.code,
+      redirectUri: opts.redirectUri || '',
       apiVersion,
     })
-    if (!exchanged.ok) return { ok: false, error: exchanged.error, meta: exchanged.meta, status: 400 }
+    if (!exchanged.ok) {
+      return {
+        ok: false,
+        error: exchanged.error,
+        meta: exchanged.meta,
+        hint: exchanged.hint,
+        status: 400,
+      }
+    }
 
     let phoneNumberId = String(opts.phoneNumberId || '').trim()
     let wabaId = String(opts.wabaId || '').trim()

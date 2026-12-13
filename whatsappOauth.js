@@ -6,10 +6,15 @@
 const DEFAULT_API_VERSION = 'v21.0'
 
 /**
+ * Exchange Embedded Signup code for a business token.
+ * Meta requires redirect_uri to match the OAuth dialog when the JS SDK set one
+ * (usually the page origin, e.g. https://yetiwize.com/).
+ *
  * @param {object} opts
  * @param {string} opts.appId
  * @param {string} opts.appSecret
  * @param {string} opts.code
+ * @param {string} [opts.redirectUri] Must match Valid OAuth Redirect URIs / dialog
  * @param {string} [opts.apiVersion]
  */
 export async function exchangeEmbeddedSignupCode(opts) {
@@ -18,6 +23,7 @@ export async function exchangeEmbeddedSignupCode(opts) {
   const code = String(opts.code || '').trim()
   const apiVersion = String(opts.apiVersion || process.env.WHATSAPP_API_VERSION || DEFAULT_API_VERSION)
     .replace(/^\/+|\/+$/g, '')
+  const redirectUri = String(opts.redirectUri || '').trim()
 
   if (!appId || !appSecret) {
     return { ok: false, error: 'META_APP_ID and META_APP_SECRET are required for OAuth' }
@@ -26,30 +32,59 @@ export async function exchangeEmbeddedSignupCode(opts) {
     return { ok: false, error: 'OAuth code is required' }
   }
 
-  const params = new URLSearchParams({
-    client_id: appId,
-    client_secret: appSecret,
-    code,
-  })
-  const url = `https://graph.facebook.com/${apiVersion}/oauth/access_token?${params}`
-  const response = await fetch(url)
-  const body = await response.json().catch(() => ({}))
-  if (!response.ok) {
-    return {
-      ok: false,
-      error: body?.error?.message || `Token exchange failed (${response.status})`,
-      meta: body,
+  // Codes are single-use. Prefer the browser origin first (what FB.login usually sets).
+  /** @type {Array<string | null>} */
+  const redirectAttempts = []
+  if (redirectUri) {
+    redirectAttempts.push(redirectUri)
+    if (redirectUri.endsWith('/')) redirectAttempts.push(redirectUri.replace(/\/$/, ''))
+    else redirectAttempts.push(`${redirectUri}/`)
+  }
+  redirectAttempts.push(null) // omit (official Embedded Signup docs)
+  redirectAttempts.push('') // empty string
+
+  /** @type {object | null} */
+  let lastBody = null
+  /** @type {string} */
+  let lastError = 'Token exchange failed'
+
+  for (const attempt of redirectAttempts) {
+    const params = new URLSearchParams({
+      client_id: appId,
+      client_secret: appSecret,
+      code,
+    })
+    if (attempt !== null) params.set('redirect_uri', attempt)
+
+    const url = `https://graph.facebook.com/${apiVersion}/oauth/access_token?${params}`
+    const response = await fetch(url)
+    const body = await response.json().catch(() => ({}))
+    lastBody = body
+    if (response.ok && body?.access_token) {
+      return {
+        ok: true,
+        accessToken: String(body.access_token).trim(),
+        expiresIn: body.expires_in ?? null,
+        meta: body,
+        redirectUriUsed: attempt,
+      }
     }
+
+    lastError = body?.error?.message || `Token exchange failed (${response.status})`
+    const subcode = body?.error?.error_subcode
+    // Only retry alternate redirect_uri on mismatch; other errors won't be fixed by retrying.
+    if (subcode !== 36008 && !/redirect_uri/i.test(lastError)) {
+      break
+    }
+    // Failed exchange may burn the code; still try next variant in case Meta rejected before consuming.
   }
-  const accessToken = String(body.access_token || '').trim()
-  if (!accessToken) {
-    return { ok: false, error: 'No access_token in OAuth response', meta: body }
-  }
+
   return {
-    ok: true,
-    accessToken,
-    expiresIn: body.expires_in ?? null,
-    meta: body,
+    ok: false,
+    error: lastError,
+    meta: lastBody,
+    hint:
+      'Add https://yetiwize.com/ (exact origin you open Connect from) under Facebook Login → Valid OAuth Redirect URIs, then try Connect again.',
   }
 }
 

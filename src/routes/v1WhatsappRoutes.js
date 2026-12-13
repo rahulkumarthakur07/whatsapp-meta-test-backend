@@ -213,6 +213,7 @@ export function createV1WhatsAppRouter(deps) {
       phoneNumberId: body.phoneNumberId,
       branchId: body.branchId || null,
       pin: body.pin,
+      redirectUri: body.redirectUri || body.redirect_uri || '',
     })
     if (!result.ok) return res.status(result.status || 400).json(result)
     return res.json(result)
