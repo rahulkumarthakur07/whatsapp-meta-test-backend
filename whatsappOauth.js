@@ -58,20 +58,24 @@ export async function verifyMetaAppCredentials(opts) {
 }
 
 /**
- * Exchange Embedded Signup code for a business token.
- * Official Tech Provider docs: ONLY client_id + client_secret + code (GET).
- * Do NOT send redirect_uri for FB.login Embedded Signup.
+ * Exchange Embedded Signup / FB.login code for a business token.
+ * Codes are single-use. When the JS SDK popup binds a redirect_uri (often
+ * xd_arbiter or the page origin), Meta requires that exact value on exchange.
+ * When the browser captured the dialog redirect_uri, we send it; otherwise omit
+ * (official Tech Provider Embedded Signup docs).
  *
  * @param {object} opts
  * @param {string} opts.appId
  * @param {string} opts.appSecret
  * @param {string} opts.code
+ * @param {string} [opts.redirectUri] Exact redirect_uri from the FB dialog (or page origin)
  * @param {string} [opts.apiVersion]
  */
 export async function exchangeEmbeddedSignupCode(opts) {
   const appId = String(opts.appId || '').trim()
   const appSecret = String(opts.appSecret || '').trim()
   const code = String(opts.code || '').trim()
+  const redirectUri = String(opts.redirectUri || '').trim()
   const apiVersion = String(opts.apiVersion || process.env.WHATSAPP_API_VERSION || DEFAULT_API_VERSION)
     .replace(/^\/+|\/+$/g, '')
 
@@ -98,12 +102,14 @@ export async function exchangeEmbeddedSignupCode(opts) {
     }
   }
 
-  // Official Tech Provider exchange (curl --get). Single attempt — codes are one-time.
+  // Single attempt — OAuth codes are one-time.
   const params = new URLSearchParams({
     client_id: appId,
     client_secret: appSecret,
     code,
   })
+  if (redirectUri) params.set('redirect_uri', redirectUri)
+
   const url = `https://graph.facebook.com/${apiVersion}/oauth/access_token?${params}`
   const response = await fetch(url, { headers: { Accept: 'application/json' } })
   const body = await response.json().catch(() => ({}))
@@ -116,6 +122,7 @@ export async function exchangeEmbeddedSignupCode(opts) {
       appIdTail: appId.slice(-4),
       secretLength: appSecret.length,
       codeLen: code.length,
+      redirectUri: redirectUri || '(omitted)',
       status: response.status,
       subcode,
       fbtrace_id: body?.error?.fbtrace_id,
@@ -126,13 +133,14 @@ export async function exchangeEmbeddedSignupCode(opts) {
       ok: false,
       error: msg,
       meta: body,
+      redirectUriUsed: redirectUri || null,
       hint: /redirect_uri/i.test(msg)
         ? [
-            'App Secret is valid, so this is not a secret mismatch.',
-            'Create a new Facebook Login for Business configuration from the WhatsApp Embedded Signup template,',
-            'paste only that numeric config_id into Playground,',
-            'ensure Allowed Domains=yetiwize.com and Valid OAuth Redirect URIs=https://yetiwize.com/,',
-            'then Connect once more with a fresh popup (codes are single-use).',
+            'App Secret is valid. Meta still rejected the code redirect_uri.',
+            `Exchange used: ${redirectUri || '(no redirect_uri)'}.`,
+            'In Meta: Facebook Login for Business → Configurations → Create from template → WhatsApp Embedded Signup,',
+            'paste the new numeric config_id into Playground, set Allowed Domains=yetiwize.com and',
+            'Valid OAuth Redirect URIs=https://yetiwize.com/, then Connect once with a fresh popup.',
           ].join(' ')
         : 'Exchange failed. Codes expire in ~5 minutes and are single-use — click Connect WhatsApp again after fixing Meta settings.',
     }
@@ -142,6 +150,7 @@ export async function exchangeEmbeddedSignupCode(opts) {
     accessToken: String(body.access_token).trim(),
     expiresIn: body.expires_in ?? null,
     meta: body,
+    redirectUriUsed: redirectUri || null,
   }
 }
 

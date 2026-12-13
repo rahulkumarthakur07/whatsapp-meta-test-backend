@@ -84,6 +84,7 @@ export function createWhatsAppIntegrationService(deps) {
       appId: meta.metaAppId,
       appSecret: meta.metaAppSecret,
       code: opts.code,
+      redirectUri: opts.redirectUri || '',
       apiVersion,
     })
     if (!exchanged.ok) {
@@ -92,6 +93,7 @@ export function createWhatsAppIntegrationService(deps) {
         error: exchanged.error,
         meta: exchanged.meta,
         hint: exchanged.hint,
+        redirectUriUsed: exchanged.redirectUriUsed,
         status: 400,
       }
     }

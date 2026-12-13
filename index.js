@@ -1214,10 +1214,17 @@ app.post('/api/businesses/:id/whatsapp/oauth', async (req, res) => {
       appId: pg.metaAppId,
       appSecret: pg.metaAppSecret,
       code,
+      redirectUri: String(req.body?.redirectUri || req.body?.redirect_uri || '').trim(),
       apiVersion: API_VERSION,
     })
     if (!exchanged.ok) {
-      return res.status(400).json({ ok: false, error: exchanged.error, meta: exchanged.meta })
+      return res.status(400).json({
+        ok: false,
+        error: exchanged.error,
+        meta: exchanged.meta,
+        hint: exchanged.hint,
+        redirectUriUsed: exchanged.redirectUriUsed,
+      })
     }
 
     if (phoneNumberId) {
