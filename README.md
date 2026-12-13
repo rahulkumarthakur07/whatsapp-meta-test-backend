@@ -1,57 +1,42 @@
-# WhatsApp Meta Test - Backend
+# WhatsApp Meta Test — Backend
 
-Express API for the WhatsApp / Instagram Cloud Lab.
+Multi-business WhatsApp Cloud API lab.
 
-Frontend lives in a separate repo: [whatsapp-meta-test-frontend](https://github.com/rahulkumarthakur07/whatsapp-meta-test-frontend).
+- One shared webhook (`/webhooks/whatsapp`) for every shop
+- Each business connects with Embedded Signup OAuth (or paste token)
+- AI chat + TTS: **Inworld only**
+- Voice-note STT: **Groq Whisper only**
+- Instagram / Gemini / Ollama / Groq chat / Piper are not part of this lab
 
-## Setup
+## Run locally
 
 ```bash
-cp .env.example .env   # fill Meta / Groq / Gemini / Inworld keys
+cp .env.example .env
 npm install
-npm run dev            # http://localhost:3001
-```
-
-Health: `GET /api/whatsapp/health`
-
-## Pair with frontend (local)
-
-```bash
-# terminal 1 - this repo
 npm run dev
-
-# terminal 2 - frontend repo
-cd ../whatsapp-meta-test-frontend
-npm install && npm run dev   # http://localhost:5173 (proxies /api → :3001)
 ```
 
-## Webhooks
+Health: `http://localhost:3001/api/whatsapp/health`
 
-Point Meta WhatsApp / Instagram callbacks at this backend:
+## Key routes
 
-- `https://YOUR_BACKEND/webhooks/whatsapp`
-- `https://YOUR_BACKEND/webhooks/instagram`
+| Route | Purpose |
+| --- | --- |
+| `GET/POST /webhooks/whatsapp` | Meta webhook (routes by `phone_number_id`) |
+| `GET/POST /api/businesses` | List / create shops |
+| `POST /api/businesses/:id/whatsapp/oauth` | Finish Embedded Signup (`code` + phone/WABA ids) |
+| `POST /api/businesses/:id/whatsapp/connect-manual` | Lab paste token |
+| `POST /api/whatsapp/simulate-inbound` | Fake inbound without Meta |
+| `POST /api/auto-reply` | Inworld + Whisper settings |
 
-```bash
-cloudflared tunnel --url http://localhost:3001
-# or: ngrok http 3001
-```
+## Data on disk
 
-## Deploy (Render Web Service)
+Under `data/` (gitignored):
 
-- Runtime: Node
-- Build: `npm install`
-- Start: `npm start`
-- Health: `/api/whatsapp/health`
-- Do **not** use a Static Site (no Express → `/api` 404)
+- `businesses.json` — shops + WhatsApp tokens
+- `playground-settings.json` — Meta App ID / secret / Embedded config / public URL
+- `chat-memory.json`, `knowledge-document.txt`, `auto-reply-settings.json`
 
-Optional: `FRONTEND_DIST=/path/to/frontend/dist` if you want this process to also serve a built UI.
+## Frontend
 
-## Inworld / voice
-
-Same as the lab Auto-reply settings:
-
-- `AI_PROVIDER=inworld|groq|gemini|ollama`
-- `STT_PROVIDER=groq|inworld`
-- `TTS_PROVIDER=auto|local|groq|inworld`
-- `INWORLD_API_KEY=` (Base64 Portal credential)
+Pair with [`whatsapp-meta-test-frontend`](https://github.com/rahulkumarthakur07/whatsapp-meta-test-frontend) on port 5173.
