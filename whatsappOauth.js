@@ -6,10 +6,61 @@
 const DEFAULT_API_VERSION = 'v21.0'
 
 /**
+ * Prove App ID + App Secret are a matching pair (does not burn an OAuth code).
+ * @param {object} opts
+ * @param {string} opts.appId
+ * @param {string} opts.appSecret
+ * @param {string} [opts.apiVersion]
+ */
+export async function verifyMetaAppCredentials(opts) {
+  const appId = String(opts.appId || '').trim()
+  const appSecret = String(opts.appSecret || '').trim()
+  const apiVersion = String(opts.apiVersion || process.env.WHATSAPP_API_VERSION || DEFAULT_API_VERSION)
+    .replace(/^\/+|\/+$/g, '')
+
+  if (!appId || !appSecret) {
+    return {
+      ok: false,
+      error: 'Meta App ID and App Secret are both required',
+      appId: appId || null,
+      secretLength: appSecret.length,
+    }
+  }
+
+  const params = new URLSearchParams({
+    client_id: appId,
+    client_secret: appSecret,
+    grant_type: 'client_credentials',
+  })
+  const url = `https://graph.facebook.com/${apiVersion}/oauth/access_token?${params}`
+  const response = await fetch(url, { headers: { Accept: 'application/json' } })
+  const body = await response.json().catch(() => ({}))
+  if (!response.ok || !body?.access_token) {
+    const msg = body?.error?.message || `Credential check failed (${response.status})`
+    return {
+      ok: false,
+      error: msg,
+      meta: body,
+      appId,
+      secretLength: appSecret.length,
+      secretTail: appSecret.slice(-4),
+      hint:
+        'App ID and App Secret do not match Meta. In App Dashboard → Settings → Basic, click Show on App Secret, copy again, paste into Playground, Save. Also set the same values as META_APP_ID / META_APP_SECRET on Render if you use env.',
+    }
+  }
+  return {
+    ok: true,
+    appId,
+    secretLength: appSecret.length,
+    secretTail: appSecret.slice(-4),
+    tokenType: body.token_type || null,
+  }
+}
+
+/**
  * Exchange Embedded Signup code for a business token.
- * Official Tech Provider docs: ONLY client_id + client_secret + code.
- * Do NOT send redirect_uri for FB.login Embedded Signup — wrong redirect_uri
- * returns error 36008 and can burn the one-time code.
+ * Official Tech Provider docs: ONLY client_id + client_secret + code (GET).
+ * Do NOT send redirect_uri for FB.login Embedded Signup.
  *
  * @param {object} opts
  * @param {string} opts.appId
@@ -31,23 +82,30 @@ export async function exchangeEmbeddedSignupCode(opts) {
     return { ok: false, error: 'OAuth code is required' }
   }
 
-  // Official Tech Provider docs: GET with only these three fields (no redirect_uri).
-  // Prefer POST form body so long codes are not mangled in the query string.
-  const form = new URLSearchParams({
+  // Fail fast with a clear message if secret is wrong — do not burn the OAuth code yet.
+  const creds = await verifyMetaAppCredentials({ appId, appSecret, apiVersion })
+  if (!creds.ok) {
+    console.warn('[oauth] meta credentials invalid before code exchange', {
+      appIdTail: appId.slice(-4),
+      secretLength: appSecret.length,
+      error: creds.error,
+    })
+    return {
+      ok: false,
+      error: `Meta App Secret check failed: ${creds.error}`,
+      meta: creds.meta,
+      hint: creds.hint,
+    }
+  }
+
+  // Official Tech Provider exchange (curl --get). Single attempt — codes are one-time.
+  const params = new URLSearchParams({
     client_id: appId,
     client_secret: appSecret,
     code,
   })
-  // Single attempt only — OAuth codes are one-time. Do not retry with redirect_uri variants.
-  const url = `https://graph.facebook.com/${apiVersion}/oauth/access_token`
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
-    },
-    body: form.toString(),
-  })
+  const url = `https://graph.facebook.com/${apiVersion}/oauth/access_token?${params}`
+  const response = await fetch(url, { headers: { Accept: 'application/json' } })
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok || !body?.access_token) {
@@ -56,11 +114,13 @@ export async function exchangeEmbeddedSignupCode(opts) {
     console.warn('[oauth] token exchange failed', {
       apiVersion,
       appIdTail: appId.slice(-4),
+      secretLength: appSecret.length,
       codeLen: code.length,
       status: response.status,
       subcode,
       fbtrace_id: body?.error?.fbtrace_id,
       message: msg,
+      credentialsOk: true,
     })
     return {
       ok: false,
@@ -68,10 +128,11 @@ export async function exchangeEmbeddedSignupCode(opts) {
       meta: body,
       hint: /redirect_uri/i.test(msg)
         ? [
-            'This Meta error usually means: (1) wrong App Secret for this App ID,',
-            '(2) config_id is not a WhatsApp Embedded Signup configuration (create from template),',
-            '(3) Allowed Domains / Valid OAuth Redirect URIs missing https://yetiwize.com/,',
-            'or (4) the code was already used / expired. Fix Meta settings, re-save App Secret in Playground, then Connect once more.',
+            'App Secret is valid, so this is not a secret mismatch.',
+            'Create a new Facebook Login for Business configuration from the WhatsApp Embedded Signup template,',
+            'paste only that numeric config_id into Playground,',
+            'ensure Allowed Domains=yetiwize.com and Valid OAuth Redirect URIs=https://yetiwize.com/,',
+            'then Connect once more with a fresh popup (codes are single-use).',
           ].join(' ')
         : 'Exchange failed. Codes expire in ~5 minutes and are single-use — click Connect WhatsApp again after fixing Meta settings.',
     }

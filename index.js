@@ -57,6 +57,7 @@ import {
   fetchPhoneDetails,
   registerPhoneNumber,
   subscribeWabaApps,
+  verifyMetaAppCredentials,
 } from './whatsappOauth.js'
 import {
   detectPublicBaseFromRequest,
@@ -1120,6 +1121,28 @@ app.get('/api/playground/settings', (_req, res) => {
 app.post('/api/playground/settings', async (req, res) => {
   const settings = await playgroundSettings.updateAsync(req.body || {})
   res.json({ ok: true, settings, config: safeConfig(), storage: 'database' })
+})
+
+/** Prove Playground App ID + Secret match Meta (does not use an OAuth code). */
+app.post('/api/playground/verify-meta', async (_req, res) => {
+  const pg = playgroundSettings.get()
+  const appId = String(pg.metaAppId || process.env.META_APP_ID || '').trim()
+  const fromDb = String(pg.metaAppSecret || '').trim()
+  const fromEnv = String(process.env.META_APP_SECRET || '').trim()
+  const appSecret = fromDb || fromEnv
+  const result = await verifyMetaAppCredentials({
+    appId,
+    appSecret,
+    apiVersion: API_VERSION,
+  })
+  res.status(result.ok ? 200 : 400).json({
+    ...result,
+    secretSource: fromDb ? 'playground_db' : fromEnv ? 'env_META_APP_SECRET' : 'none',
+    hasDbSecret: Boolean(fromDb),
+    hasEnvSecret: Boolean(fromEnv),
+    embeddedSignupConfigId: normalizeEmbeddedSignupConfigId(pg.embeddedSignupConfigId || ''),
+    config: safeConfig(),
+  })
 })
 
 app.post('/api/lab/public-base', async (req, res) => {

@@ -86,6 +86,11 @@ Paste and **Save**:
 | Embedded Signup config ID | numeric Configuration ID only |
 | Public base URL | `https://whatsapp-meta-api.onrender.com` |
 
+Then click **Verify App ID + Secret with Meta**.
+
+- If Verify **fails**: App Secret is wrong or missing. Re-copy from Meta, Save, Verify again. Also set a stable `WHATSAPP_TOKEN_ENCRYPTION_KEY` (64 hex chars) on Render so secrets survive redeploys.
+- If Verify **passes** but Connect still shows redirect_uri error: recreate config_id from the WhatsApp Embedded Signup template and try Connect once.
+
 ## Connect a shop
 
 1. Log in as business owner.
