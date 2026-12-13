@@ -21,6 +21,8 @@
 | Socket.IO rooms `business:` / `branch:` | Done |
 | Lab shared inbox UI | Done — frontend **Inbox + tenants** |
 | Signature unit tests | Done — `npm test` |
+| Lab auth SUPERADMIN / BUSINESS_OWNER / STAFF | Done — JWT + UI login |
+| Tenant isolation on `/api/v1` | Done |
 
 ## Partial / next
 

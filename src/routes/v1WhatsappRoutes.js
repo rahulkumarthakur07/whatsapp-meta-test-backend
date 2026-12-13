@@ -1,8 +1,9 @@
 /**
- * /api/v1 WhatsApp multi-tenant routes (lab).
+ * /api/v1 WhatsApp multi-tenant routes (lab) — requires login.
  */
 
 import { Router } from 'express'
+import { requireAuth, requireRole, assertBusinessAccess } from '../auth/middleware.js'
 
 /**
  * @param {object} deps
@@ -17,18 +18,20 @@ export function createV1WhatsAppRouter(deps) {
   } = deps
 
   const router = Router()
+  router.use(requireAuth)
 
-  function slugify(name) {
-    return String(name || 'business')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 48) || `biz-${Date.now()}`
+  function deny(res, gate) {
+    return res.status(gate.status || 403).json({ ok: false, error: gate.error })
   }
 
   // --- Lab tenants (Business + Branch) ---
-  router.get('/lab/businesses', async (_req, res) => {
+  router.get('/lab/businesses', async (req, res) => {
+    const where =
+      req.labUser.role === 'SUPERADMIN'
+        ? {}
+        : { id: req.labUser.businessId || '__none__' }
     const businesses = await prisma.labBusiness.findMany({
+      where,
       include: { branches: true, integrations: { include: { phoneNumbers: true } } },
       orderBy: { createdAt: 'desc' },
     })
@@ -41,13 +44,20 @@ export function createV1WhatsAppRouter(deps) {
         branches: b.branches,
         integrations: b.integrations.map((i) => integrations.publicIntegration(i, i.phoneNumbers)),
       })),
+      actor: { role: req.labUser.role, businessId: req.labUser.businessId },
     })
   })
 
-  router.post('/lab/businesses', async (req, res) => {
+  /** Superadmin-only create (owners use /auth/register-business). */
+  router.post('/lab/businesses', requireRole('SUPERADMIN'), async (req, res) => {
     const name = String(req.body?.name || '').trim()
     if (!name) return res.status(400).json({ ok: false, error: 'name required' })
-    let slug = slugify(req.body?.slug || name)
+    let slug = String(req.body?.slug || name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 48)
+    if (!slug) slug = `biz-${Date.now()}`
     const exists = await prisma.labBusiness.findUnique({ where: { slug } })
     if (exists) slug = `${slug}-${Date.now().toString(36)}`
     const business = await prisma.labBusiness.create({
@@ -61,20 +71,16 @@ export function createV1WhatsAppRouter(deps) {
             isMain: true,
           },
         },
-        staff: {
-          create: {
-            name: String(req.body?.ownerName || 'Owner').trim() || 'Owner',
-            role: 'OWNER',
-          },
-        },
       },
-      include: { branches: true, staff: true },
+      include: { branches: true },
     })
     res.status(201).json({ ok: true, business })
   })
 
   router.post('/lab/businesses/:businessId/branches', async (req, res) => {
     const businessId = req.params.businessId
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
     const name = String(req.body?.name || '').trim()
     if (!name) return res.status(400).json({ ok: false, error: 'name required' })
     const business = await prisma.labBusiness.findUnique({ where: { id: businessId } })
@@ -92,15 +98,17 @@ export function createV1WhatsAppRouter(deps) {
 
   // --- Integrations ---
   router.get('/integrations/whatsapp', async (req, res) => {
-    const businessId = String(req.query.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(req.query.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
     const list = await integrations.listIntegrations(businessId)
     res.json({ ok: true, integrations: list })
   })
 
   router.get('/integrations/whatsapp/status', async (req, res) => {
-    const businessId = String(req.query.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(req.query.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
     const list = await integrations.listIntegrations(businessId)
     const connected = list.filter((i) => i.status === 'CONNECTED')
     res.json({
@@ -115,8 +123,9 @@ export function createV1WhatsAppRouter(deps) {
 
   router.post('/integrations/whatsapp/connect', async (req, res) => {
     const body = req.body || {}
-    const businessId = String(body.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(body.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
 
     if (body.accessToken && body.phoneNumberId && !body.code) {
       const result = await integrations.connectManual({
@@ -143,16 +152,18 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.delete('/integrations/whatsapp/:integrationId', async (req, res) => {
-    const businessId = String(req.query.businessId || req.body?.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(req.query.businessId || req.body?.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
     const result = await integrations.disconnectIntegration(req.params.integrationId, businessId)
     if (!result.ok) return res.status(result.status || 400).json(result)
     res.json(result)
   })
 
   router.get('/integrations/whatsapp/phone-numbers', async (req, res) => {
-    const businessId = String(req.query.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(req.query.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
     const phones = await prisma.whatsAppPhoneNumber.findMany({
       where: { integration: { businessId } },
       include: { branch: true, integration: true },
@@ -170,11 +181,13 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.post('/integrations/whatsapp/phone-numbers/:id/assign-branch', async (req, res) => {
-    const businessId = String(req.body?.businessId || '').trim()
-    const branchId = req.body?.branchId === null || req.body?.branchId === ''
-      ? null
-      : String(req.body?.branchId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(req.body?.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
+    const branchId =
+      req.body?.branchId === null || req.body?.branchId === ''
+        ? null
+        : String(req.body?.branchId || '').trim()
     const result = await integrations.assignPhoneToBranch(req.params.id, businessId, branchId)
     if (!result.ok) return res.status(result.status || 400).json(result)
     res.json(result)
@@ -182,8 +195,9 @@ export function createV1WhatsAppRouter(deps) {
 
   // --- Conversations / inbox ---
   router.get('/whatsapp/conversations', async (req, res) => {
-    const businessId = String(req.query.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(req.query.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
     const where = { businessId }
     if (req.query.branchId) where.branchId = String(req.query.branchId)
     if (req.query.status) where.status = String(req.query.status)
@@ -193,7 +207,7 @@ export function createV1WhatsAppRouter(deps) {
     const q = String(req.query.q || '').trim()
     if (q) {
       where.OR = [
-        { contact: { displayName: { contains: q } } },
+        { contact: { displayName: { contains: q, mode: 'insensitive' } } },
         { contact: { waId: { contains: q.replace(/\D/g, '') } } },
       ]
     }
@@ -212,9 +226,8 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.get('/whatsapp/conversations/:id', async (req, res) => {
-    const businessId = String(req.query.businessId || '').trim()
     const conversation = await prisma.whatsAppConversation.findFirst({
-      where: { id: req.params.id, ...(businessId ? { businessId } : {}) },
+      where: { id: req.params.id },
       include: {
         contact: true,
         phoneNumber: true,
@@ -223,15 +236,18 @@ export function createV1WhatsAppRouter(deps) {
       },
     })
     if (!conversation) return res.status(404).json({ ok: false, error: 'Not found' })
+    const gate = assertBusinessAccess(req, conversation.businessId)
+    if (!gate.ok) return deny(res, gate)
     res.json({ ok: true, conversation })
   })
 
   router.get('/whatsapp/conversations/:id/messages', async (req, res) => {
-    const businessId = String(req.query.businessId || '').trim()
     const conversation = await prisma.whatsAppConversation.findFirst({
-      where: { id: req.params.id, ...(businessId ? { businessId } : {}) },
+      where: { id: req.params.id },
     })
     if (!conversation) return res.status(404).json({ ok: false, error: 'Not found' })
+    const gate = assertBusinessAccess(req, conversation.businessId)
+    if (!gate.ok) return deny(res, gate)
     const messages = await prisma.whatsAppMessage.findMany({
       where: { conversationId: conversation.id },
       orderBy: { timestamp: 'asc' },
@@ -247,12 +263,16 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.post('/whatsapp/conversations/:id/messages', async (req, res) => {
-    const businessId = String(req.body?.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const conversation = await prisma.whatsAppConversation.findFirst({
+      where: { id: req.params.id },
+    })
+    if (!conversation) return res.status(404).json({ ok: false, error: 'Not found' })
+    const gate = assertBusinessAccess(req, conversation.businessId)
+    if (!gate.ok) return deny(res, gate)
     const result = await messaging.sendToConversation({
       conversationId: req.params.id,
-      businessId,
-      staffId: req.body?.staffId,
+      businessId: conversation.businessId,
+      staffId: req.labUser.staffId || req.body?.staffId,
       text: req.body?.text,
       messageType: req.body?.messageType,
       isInternalNote: Boolean(req.body?.isInternalNote),
@@ -264,17 +284,16 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.patch('/whatsapp/conversations/:id/assign', async (req, res) => {
-    const businessId = String(req.body?.businessId || '').trim()
-    const assignedUserId = req.body?.assignedUserId
-      ? String(req.body.assignedUserId)
-      : null
     const conversation = await prisma.whatsAppConversation.findFirst({
-      where: { id: req.params.id, businessId },
+      where: { id: req.params.id },
     })
     if (!conversation) return res.status(404).json({ ok: false, error: 'Not found' })
+    const gate = assertBusinessAccess(req, conversation.businessId)
+    if (!gate.ok) return deny(res, gate)
+    const assignedUserId = req.body?.assignedUserId ? String(req.body.assignedUserId) : null
     if (assignedUserId) {
       const staff = await prisma.labStaff.findFirst({
-        where: { id: assignedUserId, businessId },
+        where: { id: assignedUserId, businessId: conversation.businessId },
       })
       if (!staff) return res.status(400).json({ ok: false, error: 'Staff not found' })
     }
@@ -291,7 +310,7 @@ export function createV1WhatsAppRouter(deps) {
           data: {
             conversationId: conversation.id,
             assignedUserId,
-            assignedByUserId: req.body?.assignedByUserId || null,
+            assignedByUserId: req.labUser.staffId || null,
           },
         })
       }
@@ -301,15 +320,16 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.patch('/whatsapp/conversations/:id/status', async (req, res) => {
-    const businessId = String(req.body?.businessId || '').trim()
+    const conversation = await prisma.whatsAppConversation.findFirst({
+      where: { id: req.params.id },
+    })
+    if (!conversation) return res.status(404).json({ ok: false, error: 'Not found' })
+    const gate = assertBusinessAccess(req, conversation.businessId)
+    if (!gate.ok) return deny(res, gate)
     const status = String(req.body?.status || '').toUpperCase()
     if (!['OPEN', 'ASSIGNED', 'PENDING', 'CLOSED'].includes(status)) {
       return res.status(400).json({ ok: false, error: 'Invalid status' })
     }
-    const conversation = await prisma.whatsAppConversation.findFirst({
-      where: { id: req.params.id, businessId },
-    })
-    if (!conversation) return res.status(404).json({ ok: false, error: 'Not found' })
     const updated = await prisma.whatsAppConversation.update({
       where: { id: conversation.id },
       data: {
@@ -322,8 +342,9 @@ export function createV1WhatsAppRouter(deps) {
 
   // --- Automations ---
   router.get('/whatsapp/automations', async (req, res) => {
-    const businessId = String(req.query.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(req.query.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
     const automations = await prisma.whatsAppAutomation.findMany({
       where: { businessId },
       orderBy: { createdAt: 'desc' },
@@ -332,8 +353,9 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.post('/whatsapp/automations', async (req, res) => {
-    const businessId = String(req.body?.businessId || '').trim()
-    if (!businessId) return res.status(400).json({ ok: false, error: 'businessId required' })
+    const businessId = String(req.body?.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
     const automation = await prisma.whatsAppAutomation.create({
       data: {
         businessId,
@@ -349,11 +371,12 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.patch('/whatsapp/automations/:id', async (req, res) => {
-    const businessId = String(req.body?.businessId || '').trim()
     const existing = await prisma.whatsAppAutomation.findFirst({
-      where: { id: req.params.id, businessId },
+      where: { id: req.params.id },
     })
     if (!existing) return res.status(404).json({ ok: false, error: 'Not found' })
+    const gate = assertBusinessAccess(req, existing.businessId)
+    if (!gate.ok) return deny(res, gate)
     const automation = await prisma.whatsAppAutomation.update({
       where: { id: existing.id },
       data: {
@@ -370,11 +393,12 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   router.delete('/whatsapp/automations/:id', async (req, res) => {
-    const businessId = String(req.query.businessId || req.body?.businessId || '').trim()
     const existing = await prisma.whatsAppAutomation.findFirst({
-      where: { id: req.params.id, businessId },
+      where: { id: req.params.id },
     })
     if (!existing) return res.status(404).json({ ok: false, error: 'Not found' })
+    const gate = assertBusinessAccess(req, existing.businessId)
+    if (!gate.ok) return deny(res, gate)
     await prisma.whatsAppAutomation.delete({ where: { id: existing.id } })
     res.json({ ok: true })
   })

@@ -6,7 +6,8 @@ Production-shaped **multi-tenant WhatsApp Cloud API** lab.
 
 ## What you get
 
-- Prisma models: integrations, phones ↔ branches, contacts, conversations, messages, webhooks, templates, automations
+- **Auth:** SUPERADMIN + BUSINESS_OWNER + STAFF (JWT) — see `docs/AUTH.md`
+- Prisma models: users, integrations, phones ↔ branches, contacts, conversations, messages, webhooks, templates, automations
 - Embedded Signup / manual connect with **encrypted tokens**
 - Single webhook: `GET|POST /api/webhooks/whatsapp` (signature verify + async queue)
 - BullMQ when `REDIS_URL` is set; otherwise inline workers

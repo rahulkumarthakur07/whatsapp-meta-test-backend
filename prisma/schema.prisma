@@ -7,6 +7,27 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/// Login users for the lab (not Slotani auth).
+model LabUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  /// SUPERADMIN | BUSINESS_OWNER | STAFF
+  role         String   @default("BUSINESS_OWNER")
+  /// Null for SUPERADMIN (sees all tenants).
+  businessId   String?
+  business     LabBusiness? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  staffProfile LabStaff?
+
+  @@index([role])
+  @@index([businessId])
+}
+
 /// Lab tenant — mirrors Slotani Business (not the Slotani DB).
 model LabBusiness {
   id        String   @id @default(cuid())
@@ -15,6 +36,7 @@ model LabBusiness {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  users         LabUser[]
   branches      LabBranch[]
   staff         LabStaff[]
   integrations  WhatsAppIntegration[]
@@ -43,13 +65,15 @@ model LabBranch {
   @@index([businessId, isActive])
 }
 
-/// Simple lab RBAC for inbox permissions.
+/// Simple lab RBAC for inbox permissions (optional link to LabUser).
 model LabStaff {
   id         String   @id @default(cuid())
   businessId String
   business   LabBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
   branchId   String?
   branch     LabBranch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  userId     String?  @unique
+  user       LabUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
   name       String
   email      String?
   /// OWNER | BRANCH_MANAGER | STAFF

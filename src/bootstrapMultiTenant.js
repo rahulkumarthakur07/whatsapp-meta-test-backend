@@ -10,6 +10,8 @@ import { createWhatsAppIntegrationService } from './services/whatsappIntegration
 import { createWhatsAppMessagingService } from './services/whatsappMessagingService.js'
 import { createWebhookProcessor } from './workers/webhookProcessor.js'
 import { createV1WhatsAppRouter } from './routes/v1WhatsappRoutes.js'
+import { createV1AuthRouter } from './routes/v1AuthRoutes.js'
+import { createAuthService } from './auth/authService.js'
 import { createSocketHub } from './realtime/socketHub.js'
 import {
   enqueueJob,
@@ -83,6 +85,13 @@ export async function bootstrapMultiTenant(app, opts) {
 
   await initJobQueue()
 
+  const auth = createAuthService(prisma)
+  const seeded = await auth.ensureSuperadminFromEnv()
+  if (seeded.created) {
+    console.log('[auth] SUPERADMIN ready from LAB_SUPERADMIN_EMAIL')
+  }
+
+  const v1Auth = createV1AuthRouter({ auth })
   const v1 = createV1WhatsAppRouter({
     prisma,
     integrations,
@@ -90,6 +99,8 @@ export async function bootstrapMultiTenant(app, opts) {
     getMetaApp: opts.getMetaApp,
     verifyToken: opts.verifyToken,
   })
+  // Auth routes first (login/register public); WhatsApp routes require Bearer token.
+  app.use('/api/v1', v1Auth)
   app.use('/api/v1', v1)
 
   /**
