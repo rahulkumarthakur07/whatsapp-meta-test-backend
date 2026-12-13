@@ -7,10 +7,12 @@ This is **lab-only** auth (not Slotani login).
 | Role | Sees | Can do |
 | --- | --- | --- |
 | `SUPERADMIN` | All businesses | Full lab: playground, users, global AI keys, events, every inbox, simulate inbound |
-| `BUSINESS_OWNER` | Own business only | Dashboard: connect WhatsApp, custom system prompt, reply modes, auto-reply, inbox, chat, AI activity |
-| `STAFF` | Own business | Inbox / chat / AI activity (scoped); same home dashboard when linked |
+| `BUSINESS_OWNER` | Own business only | Dashboard (prompt/modes), Branches (add + one-click WhatsApp), Inbox (chats only), AI activity |
+| `STAFF` | Own business | Branches / Inbox / AI activity (scoped); same home dashboard when linked |
 
-Owners do **not** see playground Meta secrets, global AI keys, users admin (except via invite APIs), or other tenants.
+Owners do **not** create businesses (already created at register), and do not see playground Meta secrets, global AI keys, or other tenants.
+
+Owner nav: Dashboard · Branches · Inbox · AI activity.
 
 Per-business AI fields: `LabBusiness.systemPrompt`, `responseMode` (`text` \| `voice` \| `both`), `autoReplyEnabled`.
 
