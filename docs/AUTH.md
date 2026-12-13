@@ -6,9 +6,15 @@ This is **lab-only** auth (not Slotani login).
 
 | Role | Sees | Can do |
 | --- | --- | --- |
-| `SUPERADMIN` | All businesses | Create businesses, list all users, manage any tenant |
-| `BUSINESS_OWNER` | Own business only | Branches, WhatsApp connect, inbox, invite staff |
-| `STAFF` | Own business | Inbox actions (scoped) |
+| `SUPERADMIN` | All businesses | Full lab: playground, users, global AI keys, events, every inbox, simulate inbound |
+| `BUSINESS_OWNER` | Own business only | Dashboard: connect WhatsApp, custom system prompt, reply modes, auto-reply, inbox, chat, AI activity |
+| `STAFF` | Own business | Inbox / chat / AI activity (scoped); same home dashboard when linked |
+
+Owners do **not** see playground Meta secrets, global AI keys, users admin (except via invite APIs), or other tenants.
+
+Per-business AI fields: `LabBusiness.systemPrompt`, `responseMode` (`text` \| `voice` \| `both`), `autoReplyEnabled`.
+
+API: `GET/PATCH /api/v1/lab/businesses/:id/settings`.
 
 ## Setup
 
@@ -46,4 +52,7 @@ Open the lab UI → login screen.
 
 - **Login** with superadmin or business owner
 - **Register business** for self-serve owners
-- **Users** menu lists users for your role
+- After login: Superadmin lands on **Admin overview**; owners land on **Your dashboard** (`home`)
+- Owner nav: Dashboard · Inbox · Chat · AI activity
+- Admin nav: Overview · All inboxes · Users · Playground · Global AI keys · Events · legacy tools
+- Owner UI: `whatsapp-meta-test-frontend/src/ownerDashboard.ts`

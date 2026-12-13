@@ -69,14 +69,31 @@ export async function bootstrapMultiTenant(app, opts) {
   registerJobHandler('status', (payload) => webhookProcessor.processStatusJob(payload))
   registerJobHandler('outbound', (payload) => messaging.processOutboundJob(payload))
   registerJobHandler('automation', async (payload) => {
-    // Phase 5 hooks here — optional Inworld / booking tools.
-    // For now log only so queue stays healthy.
-    if (process.env.WA_AUTOMATION_DEBUG === '1') {
-      console.log('[automation] stub', {
-        businessId: payload.businessId,
-        conversationId: payload.conversationId,
-        text: String(payload.text || '').slice(0, 80),
+    // Load per-business prompt/mode for future AI auto-reply workers.
+    if (!payload?.businessId) return
+    try {
+      const biz = await prisma.labBusiness.findUnique({
+        where: { id: payload.businessId },
+        select: {
+          id: true,
+          autoReplyEnabled: true,
+          responseMode: true,
+          systemPrompt: true,
+          name: true,
+        },
       })
+      if (process.env.WA_AUTOMATION_DEBUG === '1') {
+        console.log('[automation]', {
+          businessId: payload.businessId,
+          conversationId: payload.conversationId,
+          autoReplyEnabled: biz?.autoReplyEnabled,
+          responseMode: biz?.responseMode,
+          promptChars: (biz?.systemPrompt || '').length,
+          text: String(payload.text || '').slice(0, 80),
+        })
+      }
+    } catch (err) {
+      console.warn('[automation] lookup failed', err instanceof Error ? err.message : err)
     }
   })
   registerJobHandler('media', async () => {

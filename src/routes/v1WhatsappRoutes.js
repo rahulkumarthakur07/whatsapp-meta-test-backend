@@ -41,10 +41,72 @@ export function createV1WhatsAppRouter(deps) {
         id: b.id,
         name: b.name,
         slug: b.slug,
+        systemPrompt: b.systemPrompt,
+        responseMode: b.responseMode,
+        autoReplyEnabled: b.autoReplyEnabled,
         branches: b.branches,
         integrations: b.integrations.map((i) => integrations.publicIntegration(i, i.phoneNumbers)),
       })),
       actor: { role: req.labUser.role, businessId: req.labUser.businessId },
+    })
+  })
+
+  router.get('/lab/businesses/:businessId/settings', async (req, res) => {
+    const businessId = req.params.businessId
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
+    const business = await prisma.labBusiness.findUnique({
+      where: { id: businessId },
+      include: {
+        branches: true,
+        integrations: { include: { phoneNumbers: true } },
+      },
+    })
+    if (!business) return res.status(404).json({ ok: false, error: 'Business not found' })
+    res.json({
+      ok: true,
+      settings: {
+        id: business.id,
+        name: business.name,
+        slug: business.slug,
+        systemPrompt: business.systemPrompt || '',
+        responseMode: business.responseMode || 'text',
+        autoReplyEnabled: business.autoReplyEnabled !== false,
+        branches: business.branches,
+        integrations: business.integrations.map((i) =>
+          integrations.publicIntegration(i, i.phoneNumbers),
+        ),
+      },
+    })
+  })
+
+  router.patch('/lab/businesses/:businessId/settings', async (req, res) => {
+    const businessId = req.params.businessId
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
+    const body = req.body || {}
+    const data = {}
+    if (typeof body.systemPrompt === 'string') data.systemPrompt = body.systemPrompt
+    if (typeof body.responseMode === 'string') {
+      const mode = String(body.responseMode).toLowerCase()
+      data.responseMode = mode === 'voice' || mode === 'both' ? mode : 'text'
+    }
+    if (typeof body.autoReplyEnabled === 'boolean') data.autoReplyEnabled = body.autoReplyEnabled
+    if (typeof body.name === 'string' && body.name.trim()) data.name = body.name.trim()
+    const business = await prisma.labBusiness.update({
+      where: { id: businessId },
+      data,
+    })
+    res.json({
+      ok: true,
+      settings: {
+        id: business.id,
+        name: business.name,
+        slug: business.slug,
+        systemPrompt: business.systemPrompt || '',
+        responseMode: business.responseMode || 'text',
+        autoReplyEnabled: business.autoReplyEnabled !== false,
+      },
     })
   })
 

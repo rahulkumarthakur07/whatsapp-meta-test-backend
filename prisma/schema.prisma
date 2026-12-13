@@ -33,6 +33,11 @@ model LabBusiness {
   id        String   @id @default(cuid())
   name      String
   slug      String   @unique
+  /// Owner-editable AI system / knowledge prompt for this shop.
+  systemPrompt String @default("") @db.Text
+  /// text | voice | both
+  responseMode String @default("text")
+  autoReplyEnabled Boolean @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
