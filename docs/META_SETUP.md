@@ -2,6 +2,25 @@
 
 Use **one** Meta app for all Slotani / lab businesses (Embedded Signup).
 
+## Database URL (Render Postgres)
+
+Put the connection string in **one** place only (never in git, never in the frontend):
+
+| Where you run | Which URL | Where to paste |
+| --- | --- | --- |
+| Your laptop | **External** Database URL | `whatsapp-meta-test-backend/.env` → `DATABASE_URL="postgresql://...?sslmode=require"` |
+| Render Web Service (API) | **Internal** Database URL (same region) | Render Dashboard → your backend service → **Environment** → `DATABASE_URL` |
+
+Do not put hostname/user/password in `playgroundSettings`, frontend `.env`, or GitHub.
+
+After setting `DATABASE_URL` locally:
+
+```bash
+cd whatsapp-meta-test-backend
+npx prisma db push
+npm run dev
+```
+
 ## Checklist
 
 1. Create or open the Meta app (Business type).

@@ -143,7 +143,7 @@ export async function bootstrapMultiTenant(app, opts) {
       ok: true,
       mode: 'multi-tenant-whatsapp',
       queue: getQueueMode(),
-      database: 'prisma-sqlite',
+      database: 'prisma-postgres',
       timestamp: new Date().toISOString(),
     })
   })

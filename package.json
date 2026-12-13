@@ -6,13 +6,15 @@
   "scripts": {
     "dev": "node --watch index.js",
     "start": "node index.js",
+    "build": "prisma generate",
+    "postinstall": "prisma generate",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:push": "prisma db push",
     "test": "node --test test/**/*.test.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": "20.x"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
@@ -21,9 +23,7 @@
     "dotenv": "^16.6.1",
     "express": "^5.1.0",
     "ioredis": "^5.10.1",
+    "prisma": "^6.19.0",
     "socket.io": "^4.8.3"
-  },
-  "devDependencies": {
-    "prisma": "^6.19.0"
   }
 }

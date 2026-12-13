@@ -6,23 +6,27 @@ services:
     name: whatsapp-meta-test-backend
     runtime: node
     plan: free
-    region: singapore
+    region: oregon
     rootDir: .
-    buildCommand: npm install
+    buildCommand: npm install && npx prisma generate && npx prisma db push
     startCommand: npm start
-    healthCheckPath: /api/whatsapp/health
+    healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_VERSION
         value: "20"
       - key: NODE_ENV
         value: production
+      - key: DATABASE_URL
+        sync: false
       - key: PUBLIC_BASE_URL
         sync: false
       - key: META_APP_ID
         sync: false
       - key: META_APP_SECRET
         sync: false
-      - key: INSTAGRAM_VERIFY_TOKEN
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_TOKEN_ENCRYPTION_KEY
         sync: false
       - key: PLAYGROUND_TOKEN_KEY
         generateValue: true
