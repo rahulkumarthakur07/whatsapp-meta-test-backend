@@ -84,7 +84,6 @@ export function createWhatsAppIntegrationService(deps) {
       appId: meta.metaAppId,
       appSecret: meta.metaAppSecret,
       code: opts.code,
-      redirectUri: opts.redirectUri || '',
       apiVersion,
     })
     if (!exchanged.ok) {

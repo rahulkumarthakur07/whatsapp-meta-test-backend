@@ -27,9 +27,17 @@ npm run dev
 2. Add **WhatsApp** product + **Facebook Login for Business**.
 3. Create an **Embedded Signup** configuration; copy the **Configuration ID**.
 4. App settings → copy **App ID** and **App Secret**.
-5. Facebook Login for Business → **Valid OAuth Redirect URIs** must include the exact frontend origin you use to Connect, e.g.  
-   `https://yetiwize.com/`  
-   (with trailing slash). Also add App Domains: `yetiwize.com`.
+5. Facebook Login for Business → **Settings** (Client OAuth):
+   - Client OAuth login = Yes
+   - Web OAuth login = Yes
+   - Enforce HTTPS = Yes
+   - Embedded Browser OAuth Login = Yes
+   - Use Strict Mode for redirect URIs = Yes
+   - Login with the JavaScript SDK = Yes
+   - **Allowed Domains for the JavaScript SDK**: `yetiwize.com`
+   - **Valid OAuth Redirect URIs**: `https://yetiwize.com/`
+   - App Domains (App settings → Basic): `yetiwize.com`
+   Server token exchange uses only `client_id` + `client_secret` + `code` (no `redirect_uri`).
 6. In the lab UI → Playground: paste App ID, App Secret, Embedded Signup config ID.  
    These are saved in Postgres (`LabPlatformSettings`) so they survive Render redeploys.  
    Secrets are encrypted at rest.
