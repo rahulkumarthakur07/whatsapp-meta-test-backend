@@ -45,7 +45,10 @@ import {
   transcribeAudioWithGroq,
 } from './voiceTranscription.js'
 import { getChatAudioClip, storeChatAudioClip } from './chatAudioStore.js'
-import { createPlaygroundSettingsStore } from './playgroundSettings.js'
+import {
+  createPlaygroundSettingsStore,
+  normalizeEmbeddedSignupConfigId,
+} from './playgroundSettings.js'
 import { createBusinessStore } from './businessStore.js'
 import {
   exchangeEmbeddedSignupCode,
@@ -423,7 +426,8 @@ function safeConfig() {
     apiVersion: API_VERSION,
     verifyToken: VERIFY_TOKEN,
     publicBaseUrl: base,
-    callbackUrl: `${base}/webhooks/whatsapp`,
+    callbackUrl: `${base}/api/webhooks/whatsapp`,
+    callbackUrlLegacy: `${base}/webhooks/whatsapp`,
     webhookVerifiedAt,
     messagesSent,
     messagesReceived,
@@ -1670,6 +1674,12 @@ await bootstrapMultiTenant(app, {
     return {
       metaAppId: pg.metaAppId || process.env.META_APP_ID || '',
       metaAppSecret: pg.metaAppSecret || process.env.META_APP_SECRET || '',
+      embeddedSignupConfigId: normalizeEmbeddedSignupConfigId(
+        pg.embeddedSignupConfigId ||
+          process.env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID ||
+          process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ||
+          '',
+      ),
     }
   },
 })

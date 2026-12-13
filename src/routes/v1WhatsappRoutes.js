@@ -159,6 +159,11 @@ export function createV1WhatsAppRouter(deps) {
   })
 
   // --- Integrations ---
+  /** Safe Meta Embedded Signup config for the Connect WhatsApp button (no app secret). */
+  router.get('/integrations/whatsapp/embedded-signup-config', async (req, res) => {
+    res.json({ ok: true, ...integrations.getEmbeddedSignupPublicConfig() })
+  })
+
   router.get('/integrations/whatsapp', async (req, res) => {
     const businessId = String(req.query.businessId || req.labUser.businessId || '').trim()
     const gate = assertBusinessAccess(req, businessId)
@@ -218,6 +223,15 @@ export function createV1WhatsAppRouter(deps) {
     const gate = assertBusinessAccess(req, businessId)
     if (!gate.ok) return deny(res, gate)
     const result = await integrations.disconnectIntegration(req.params.integrationId, businessId)
+    if (!result.ok) return res.status(result.status || 400).json(result)
+    res.json(result)
+  })
+
+  router.post('/integrations/whatsapp/phone-numbers/:id/disconnect', async (req, res) => {
+    const businessId = String(req.body?.businessId || req.labUser.businessId || '').trim()
+    const gate = assertBusinessAccess(req, businessId)
+    if (!gate.ok) return deny(res, gate)
+    const result = await integrations.disconnectPhone(req.params.id, businessId)
     if (!result.ok) return res.status(result.status || 400).json(result)
     res.json(result)
   })

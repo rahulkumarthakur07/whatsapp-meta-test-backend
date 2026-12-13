@@ -33,7 +33,7 @@
 | Automation engine → booking/queue | Stub job; reuse `guestBookingTools.js` / Slotani public APIs |
 | Full RBAC on Socket.IO | Lab soft auth (businessId required); not Slotani JWT |
 | Staff assignment UI | API ready; inbox UI has close/reopen; assign control thin |
-| Embedded Signup v4 extras | Code exchange works; polish sessionInfoVersion UX |
+| Embedded Signup v4 extras | Done — public config endpoint, phone conflict 409, branch disconnect, sessionInfoVersion v3 |
 | Redis in CI | Optional; inline mode for local |
 
 ## Requires Meta / external config (not code)

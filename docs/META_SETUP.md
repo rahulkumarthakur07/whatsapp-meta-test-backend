@@ -35,15 +35,30 @@ npm run dev
 8. Subscribe webhook fields: `messages`, `message_template_status_update` (and account updates as needed).
 9. For local signature testing without Meta, set `WHATSAPP_WEBHOOK_SKIP_SIGNATURE=1` (never in production).
 
-## Connect a shop
+## Connect a shop (easy path for owners)
+
+1. Log in as business owner (or register a business).
+2. Open **Branches**.
+3. Tap **Connect WhatsApp** on a branch.
+4. Finish the Meta popup (or use **Connect (lab demo)** when Meta App ID is not set yet).
+5. See the phone number on the branch card. Use **Disconnect** to remove it.
+
+You never paste WABA id, Phone Number ID, or access token in the UI.
+
+Server still exchanges the OAuth `code` with `META_APP_SECRET` (never sent to the browser).
+
+Safe config for the button: `GET /api/v1/integrations/whatsapp/embedded-signup-config`.
+
+API equivalent:
 
 1. `POST /api/v1/lab/businesses` (or UI) — create business + main branch.
 2. Optional: add more branches `POST /api/v1/lab/businesses/:id/branches`.
 3. Embedded Signup → `POST /api/v1/integrations/whatsapp/connect` with `{ businessId, code, wabaId, phoneNumberId, branchId? }`.
-4. Assign phone → branch: `POST /api/v1/integrations/whatsapp/phone-numbers/:id/assign-branch`.
+4. Disconnect one number: `POST /api/v1/integrations/whatsapp/phone-numbers/:id/disconnect`.
 
 ## Still requires Meta / business verification
 
+- Tech Provider / Solution Partner status for production Embedded Signup
 - Production messaging outside the 24h window (templates + approval)
 - Display name / business verification
 - Higher throughput tiers

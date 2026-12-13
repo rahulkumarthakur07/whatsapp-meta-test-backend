@@ -100,6 +100,9 @@ export function createWhatsAppIntegrationService(deps) {
       return { ok: false, error: 'waba_id required from Embedded Signup', status: 400 }
     }
 
+    const phoneConflict = await assertPhoneAvailable(phoneNumberId, businessId)
+    if (!phoneConflict.ok) return phoneConflict
+
     if (opts.pin) {
       await registerPhoneNumber({
         accessToken: exchanged.accessToken,
@@ -191,6 +194,22 @@ export function createWhatsAppIntegrationService(deps) {
     }
   }
 
+  /** Block stealing a Meta phone_number_id already owned by another lab business. */
+  async function assertPhoneAvailable(phoneNumberId, businessId) {
+    const existing = await prisma.whatsAppPhoneNumber.findUnique({
+      where: { metaPhoneNumberId: phoneNumberId },
+      include: { integration: true },
+    })
+    if (existing && existing.integration.businessId !== businessId) {
+      return {
+        ok: false,
+        error: 'This WhatsApp number is already connected to another business',
+        status: 409,
+      }
+    }
+    return { ok: true }
+  }
+
   async function connectManual(opts) {
     const business = await prisma.labBusiness.findUnique({ where: { id: opts.businessId } })
     if (!business) return { ok: false, error: 'Business not found', status: 404 }
@@ -200,6 +219,8 @@ export function createWhatsAppIntegrationService(deps) {
     if (!accessToken || !phoneNumberId) {
       return { ok: false, error: 'accessToken and phoneNumberId required', status: 400 }
     }
+    const phoneConflict = await assertPhoneAvailable(phoneNumberId, opts.businessId)
+    if (!phoneConflict.ok) return phoneConflict
     const isLabLocal = accessToken.startsWith('lab_local') || accessToken === 'lab'
     const details = isLabLocal
       ? {
@@ -284,9 +305,52 @@ export function createWhatsAppIntegrationService(deps) {
     })
     await prisma.whatsAppPhoneNumber.updateMany({
       where: { integrationId },
-      data: { status: 'DISCONNECTED' },
+      data: { status: 'DISCONNECTED', branchId: null },
     })
     return { ok: true }
+  }
+
+  /** Disconnect one phone (branch Connect WhatsApp). Clears token if last phone. */
+  async function disconnectPhone(phoneRowId, businessId) {
+    const phone = await prisma.whatsAppPhoneNumber.findUnique({
+      where: { id: phoneRowId },
+      include: { integration: true },
+    })
+    if (!phone || phone.integration.businessId !== businessId) {
+      return { ok: false, error: 'Phone number not found', status: 404 }
+    }
+    await prisma.whatsAppPhoneNumber.update({
+      where: { id: phoneRowId },
+      data: { status: 'DISCONNECTED', branchId: null },
+    })
+    const remaining = await prisma.whatsAppPhoneNumber.count({
+      where: { integrationId: phone.integrationId, status: 'CONNECTED' },
+    })
+    if (remaining === 0) {
+      await prisma.whatsAppIntegration.update({
+        where: { id: phone.integrationId },
+        data: {
+          status: 'DISCONNECTED',
+          accessTokenEnc: '',
+          accessTokenIv: '',
+          accessTokenTag: '',
+          wabaSubscribed: false,
+        },
+      })
+    }
+    return { ok: true, phoneId: phoneRowId }
+  }
+
+  function getEmbeddedSignupPublicConfig() {
+    const meta = getMetaApp()
+    const embeddedSignupConfigId = String(meta.embeddedSignupConfigId || '').trim()
+    return {
+      configured: Boolean(meta.metaAppId && meta.metaAppSecret && embeddedSignupConfigId),
+      metaAppId: meta.metaAppId || '',
+      embeddedSignupConfigId,
+      graphApiVersion: apiVersion,
+      hasMetaAppSecret: Boolean(meta.metaAppSecret),
+    }
   }
 
   async function assignPhoneToBranch(phoneRowId, businessId, branchId) {
@@ -330,7 +394,9 @@ export function createWhatsAppIntegrationService(deps) {
     connectWithOAuth,
     connectManual,
     disconnectIntegration,
+    disconnectPhone,
     assignPhoneToBranch,
     resolveByMetaPhoneNumberId,
+    getEmbeddedSignupPublicConfig,
   }
 }

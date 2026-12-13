@@ -18,6 +18,26 @@ import path from 'node:path'
  */
 
 /**
+ * Meta wants only the numeric Configuration ID.
+ * Admins often paste the full onboard URL by mistake.
+ * @param {string} raw
+ */
+export function normalizeEmbeddedSignupConfigId(raw) {
+  const value = String(raw || '').trim()
+  if (!value) return ''
+  try {
+    if (value.includes('config_id=')) {
+      const fromQuery = new URL(value, 'https://business.facebook.com').searchParams.get('config_id')
+      if (fromQuery && /^\d+$/.test(fromQuery)) return fromQuery
+    }
+  } catch {
+    // not a URL
+  }
+  const match = value.match(/config_id=(\d+)/i) || value.match(/^(\d+)$/)
+  return match ? match[1] : value
+}
+
+/**
  * @param {string} dataDir
  */
 export function createPlaygroundSettingsStore(dataDir) {
@@ -28,8 +48,13 @@ export function createPlaygroundSettingsStore(dataDir) {
     return {
       metaAppId: process.env.META_APP_ID || '',
       metaAppSecret: process.env.META_APP_SECRET || '',
-      embeddedSignupConfigId:
-        process.env.WHATSAPP_EMBEDDED_CONFIG_ID || process.env.META_EMBEDDED_CONFIG_ID || '',
+      embeddedSignupConfigId: normalizeEmbeddedSignupConfigId(
+        process.env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID ||
+          process.env.WHATSAPP_EMBEDDED_CONFIG_ID ||
+          process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ||
+          process.env.META_EMBEDDED_CONFIG_ID ||
+          '',
+      ),
       publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, ''),
       notes: '',
       custom: {},
@@ -57,10 +82,11 @@ export function createPlaygroundSettingsStore(dataDir) {
           typeof raw.metaAppSecret === 'string' && raw.metaAppSecret
             ? raw.metaAppSecret
             : base.metaAppSecret,
-        embeddedSignupConfigId:
+        embeddedSignupConfigId: normalizeEmbeddedSignupConfigId(
           typeof raw.embeddedSignupConfigId === 'string' && raw.embeddedSignupConfigId.trim()
-            ? raw.embeddedSignupConfigId.trim()
+            ? raw.embeddedSignupConfigId
             : base.embeddedSignupConfigId,
+        ),
         publicBaseUrl:
           typeof raw.publicBaseUrl === 'string' && raw.publicBaseUrl.trim()
             ? raw.publicBaseUrl.trim().replace(/\/$/, '')
@@ -114,7 +140,9 @@ export function createPlaygroundSettingsStore(dataDir) {
         settings.metaAppSecret = patch.metaAppSecret.trim()
       }
       if (typeof patch.embeddedSignupConfigId === 'string') {
-        settings.embeddedSignupConfigId = patch.embeddedSignupConfigId.trim()
+        settings.embeddedSignupConfigId = normalizeEmbeddedSignupConfigId(
+          patch.embeddedSignupConfigId,
+        )
       }
       if (typeof patch.publicBaseUrl === 'string') {
         settings.publicBaseUrl = patch.publicBaseUrl.trim().replace(/\/$/, '')
