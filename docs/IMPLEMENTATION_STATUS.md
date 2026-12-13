@@ -10,6 +10,7 @@
 | Prisma schema (integrations, phones, inbox, webhooks, automations) | Done — SQLite `data/lab.db` |
 | Token encryption AES-256-GCM | Done — `src/crypto/tokenEncryption.js` |
 | Embedded Signup + manual connect (encrypted) | Done — `/api/v1/integrations/whatsapp/connect` |
+| Superadmin Playground + AI keys in Postgres | Done — `LabPlatformSettings` (encrypted secrets) |
 | Branch ↔ phone assignment | Done |
 | Central webhook `/api/webhooks/whatsapp` + legacy path | Done |
 | `X-Hub-Signature-256` verify | Done (skip only if `WHATSAPP_WEBHOOK_SKIP_SIGNATURE=1`) |

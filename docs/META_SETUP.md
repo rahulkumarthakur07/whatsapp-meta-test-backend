@@ -27,7 +27,9 @@ npm run dev
 2. Add **WhatsApp** product + **Facebook Login for Business**.
 3. Create an **Embedded Signup** configuration; copy the **Configuration ID**.
 4. App settings → copy **App ID** and **App Secret**.
-5. In the lab UI → Playground: paste App ID, App Secret, Embedded Signup config ID.
+5. In the lab UI → Playground: paste App ID, App Secret, Embedded Signup config ID.  
+   These are saved in Postgres (`LabPlatformSettings`) so they survive Render redeploys.  
+   Secrets are encrypted at rest.
 6. Set a public HTTPS URL (cloudflared / Render) as `PUBLIC_BASE_URL`.
 7. WhatsApp → Configuration → Callback URL:
    - `https://YOUR_PUBLIC_HOST/api/webhooks/whatsapp`

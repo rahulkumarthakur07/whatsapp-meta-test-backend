@@ -7,6 +7,34 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/// Singleton platform settings (superadmin Playground + global AI keys).
+/// Secrets are AES-GCM encrypted (same helper as WhatsApp tokens).
+model LabPlatformSettings {
+  id                     String   @id @default("default")
+  metaAppId              String   @default("")
+  metaAppSecretEnc       String   @default("")
+  metaAppSecretIv        String   @default("")
+  metaAppSecretTag       String   @default("")
+  embeddedSignupConfigId String   @default("")
+  publicBaseUrl          String   @default("")
+  notes                  String   @default("") @db.Text
+  customJson             String   @default("{}") @db.Text
+  inworldApiKeyEnc       String   @default("")
+  inworldApiKeyIv        String   @default("")
+  inworldApiKeyTag       String   @default("")
+  groqApiKeyEnc          String   @default("")
+  groqApiKeyIv           String   @default("")
+  groqApiKeyTag          String   @default("")
+  inworldModel           String   @default("")
+  inworldVoiceId         String   @default("")
+  inworldTtsModel        String   @default("")
+  /// text | voice | both
+  responseMode           String   @default("text")
+  knowledgeDocument      String   @default("") @db.Text
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
 /// Login users for the lab (not Slotani auth).
 model LabUser {
   id           String   @id @default(cuid())

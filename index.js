@@ -50,6 +50,8 @@ import {
   normalizeEmbeddedSignupConfigId,
 } from './playgroundSettings.js'
 import { createBusinessStore } from './businessStore.js'
+import { createTokenEncryption } from './src/crypto/tokenEncryption.js'
+import { getPrisma } from './src/db/prisma.js'
 import {
   exchangeEmbeddedSignupCode,
   fetchPhoneDetails,
@@ -74,7 +76,15 @@ const MEMORY_FILE = path.join(DATA_DIR, 'chat-memory.json')
 const KNOWLEDGE_FILE = path.join(DATA_DIR, 'knowledge-document.txt')
 const AUTO_REPLY_SETTINGS_FILE = path.join(DATA_DIR, 'auto-reply-settings.json')
 
-const playgroundSettings = createPlaygroundSettingsStore(DATA_DIR)
+const tokenCrypto = createTokenEncryption(DATA_DIR)
+const prisma = getPrisma()
+await prisma.$connect()
+const playgroundSettings = createPlaygroundSettingsStore({
+  prisma,
+  crypto: tokenCrypto,
+  dataDir: DATA_DIR,
+})
+await playgroundSettings.init()
 const businessStore = createBusinessStore(DATA_DIR)
 
 const app = express()
@@ -203,11 +213,24 @@ function persistAutoReplySettings() {
   }
 }
 
-knowledgeDocument = loadKnowledgeDocument()
-if (!fs.existsSync(KNOWLEDGE_FILE)) persistKnowledgeDocument(knowledgeDocument)
+{
+  // Prefer DB platform settings (survives Render redeploys); fall back to files/env.
+  const db = playgroundSettings.get()
+  if (db.knowledgeDocument) knowledgeDocument = db.knowledgeDocument
+  else {
+    knowledgeDocument = loadKnowledgeDocument()
+    if (!fs.existsSync(KNOWLEDGE_FILE)) persistKnowledgeDocument(knowledgeDocument)
+  }
+  if (db.inworldApiKey) inworldApiKey = normalizeInworldApiKey(db.inworldApiKey)
+  if (db.groqApiKey) groqApiKey = String(db.groqApiKey).trim()
+  if (db.inworldModel) inworldModel = db.inworldModel
+  if (db.inworldVoiceId) inworldVoiceId = db.inworldVoiceId
+  if (db.inworldTtsModel) inworldTtsModel = db.inworldTtsModel
+  if (db.responseMode) responseMode = normalizeResponseMode(db.responseMode)
+}
 {
   const saved = loadAutoReplySettings()
-  if (saved) {
+  if (saved && !playgroundSettings.get().inworldModel) {
     if (typeof saved.inworldModel === 'string' && saved.inworldModel.trim()) {
       inworldModel = saved.inworldModel.trim()
     }
@@ -1088,17 +1111,20 @@ app.get('/api/whatsapp/config', (_req, res) => {
 })
 
 app.get('/api/playground/settings', (_req, res) => {
-  res.json({ ok: true, settings: playgroundSettings.getPublic() })
+  res.json({ ok: true, settings: playgroundSettings.getPublic(), storage: 'database' })
 })
 
-app.post('/api/playground/settings', (req, res) => {
-  const settings = playgroundSettings.update(req.body || {})
-  res.json({ ok: true, settings, config: safeConfig() })
+app.post('/api/playground/settings', async (req, res) => {
+  const settings = await playgroundSettings.updateAsync(req.body || {})
+  res.json({ ok: true, settings, config: safeConfig(), storage: 'database' })
 })
 
-app.post('/api/lab/public-base', (req, res) => {
+app.post('/api/lab/public-base', async (req, res) => {
   const origin = String(req.body?.origin || req.headers['x-lab-public-origin'] || '').trim()
-  if (origin) rememberPublicBase(origin)
+  if (origin) {
+    rememberPublicBase(origin)
+    await playgroundSettings.setPublicBaseUrlAsync(origin)
+  }
   res.json({ ok: true, publicBaseUrl: getPublicBase(), config: safeConfig() })
 })
 
@@ -1415,7 +1441,7 @@ app.get('/api/auto-reply', (_req, res) => {
   res.json({ ok: true, config: safeConfig() })
 })
 
-app.post('/api/auto-reply', (req, res) => {
+app.post('/api/auto-reply', async (req, res) => {
   const body = req.body || {}
   if (typeof body.knowledgeDocument === 'string') {
     knowledgeDocument = body.knowledgeDocument
@@ -1442,7 +1468,16 @@ app.post('/api/auto-reply', (req, res) => {
     responseMode = normalizeResponseMode(body.responseMode)
   }
   persistAutoReplySettings()
-  res.json({ ok: true, config: safeConfig() })
+  await playgroundSettings.updateAsync({
+    knowledgeDocument,
+    inworldModel,
+    inworldVoiceId,
+    inworldTtsModel,
+    inworldApiKey,
+    groqApiKey,
+    responseMode,
+  })
+  res.json({ ok: true, config: safeConfig(), storage: 'database' })
 })
 
 app.post('/api/auto-reply/test', async (req, res) => {
