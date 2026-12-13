@@ -69,7 +69,8 @@ Workers (BullMQ or inline)
 
 Logical models from the brief, adapted to lab names:
 
-- `LabBusiness`, `LabBranch`, `LabStaff` (simple RBAC for inbox)
+- `LabBusiness` (includes `systemPrompt`, `responseMode`, `autoReplyEnabled`), `LabBranch`, `LabStaff` (simple RBAC for inbox)
+- Auth roles: Superadmin = full lab; Business owner = WhatsApp connect + AI settings + inbox/chat/AI activity only
 - `WhatsAppIntegration`, `WhatsAppPhoneNumber`
 - `WhatsAppContact`, `WhatsAppConversation`, `WhatsAppMessage`
 - `WhatsAppAssignment`, `WhatsAppWebhookEvent`
