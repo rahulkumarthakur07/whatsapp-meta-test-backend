@@ -225,7 +225,13 @@ export function createPlaygroundSettingsStore(deps) {
       settings.embeddedSignupConfigId = normalizeEmbeddedSignupConfigId(patch.embeddedSignupConfigId)
     }
     if (typeof patch.publicBaseUrl === 'string') {
-      settings.publicBaseUrl = patch.publicBaseUrl.trim().replace(/\/$/, '')
+      const next = patch.publicBaseUrl.trim().replace(/\/$/, '')
+      // Frontend UI host must never be stored as the webhook public base.
+      if (/yetiwize\.com$/i.test(next.replace(/^https?:\/\//, '').split('/')[0] || '')) {
+        // keep previous API URL; ignore frontend overwrite
+      } else {
+        settings.publicBaseUrl = next
+      }
     }
     if (typeof patch.notes === 'string') settings.notes = patch.notes
     if (patch.custom && typeof patch.custom === 'object' && !Array.isArray(patch.custom)) {
@@ -267,11 +273,19 @@ export function createPlaygroundSettingsStore(deps) {
       } catch {
         custom = {}
       }
+      let publicBaseUrl = (row.publicBaseUrl || '').replace(/\/$/, '')
+      // Repair bad saves: frontend host was incorrectly stored as webhook base.
+      if (/yetiwize\.com/i.test(publicBaseUrl)) {
+        publicBaseUrl = (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '')
+        console.warn(
+          '[platform-settings] cleared yetiwize.com from publicBaseUrl; set Playground to your Render API URL',
+        )
+      }
       settings = {
         metaAppId: row.metaAppId || '',
         metaAppSecret: decryptSecret(crypto, row.metaAppSecretEnc, row.metaAppSecretIv, row.metaAppSecretTag),
         embeddedSignupConfigId: normalizeEmbeddedSignupConfigId(row.embeddedSignupConfigId || ''),
-        publicBaseUrl: (row.publicBaseUrl || '').replace(/\/$/, ''),
+        publicBaseUrl,
         notes: row.notes || '',
         custom: custom && typeof custom === 'object' ? custom : {},
         updatedAt: row.updatedAt?.toISOString?.() || null,
@@ -285,6 +299,9 @@ export function createPlaygroundSettingsStore(deps) {
       }
       ready = true
       console.log('[platform-settings] loaded from database')
+      if (row.publicBaseUrl && /yetiwize\.com/i.test(row.publicBaseUrl)) {
+        queuePersist()
+      }
       return
     }
 

@@ -1,6 +1,21 @@
 # Meta Developer Console setup (lab)
 
-Use **one** Meta app for all Slotani / lab businesses (Embedded Signup).
+Use **one** Meta app for all lab businesses (Embedded Signup).
+
+## Two different URLs (do not mix them)
+
+| What | Exact value | Where it goes |
+| --- | --- | --- |
+| Frontend (UI + FB.login popup) | `https://yetiwize.com` | Meta: Allowed Domains + Valid OAuth Redirect URIs |
+| Backend API (webhooks) | `https://whatsapp-meta-api.onrender.com` | Playground **Public base URL** + Meta WhatsApp Callback URL |
+
+- **Connect WhatsApp** runs in the browser on **yetiwize.com**.
+- Meta sends inbound WhatsApp webhooks to your **API** on Render.
+- Never put `yetiwize.com` in Public base URL.
+
+Webhook callback (copy into Meta):
+
+`https://whatsapp-meta-api.onrender.com/api/webhooks/whatsapp`
 
 ## Database URL (Render Postgres)
 
@@ -8,71 +23,91 @@ Put the connection string in **one** place only (never in git, never in the fron
 
 | Where you run | Which URL | Where to paste |
 | --- | --- | --- |
-| Your laptop | **External** Database URL | `whatsapp-meta-test-backend/.env` → `DATABASE_URL="postgresql://...?sslmode=require"` |
-| Render Web Service (API) | **Internal** Database URL (same region) | Render Dashboard → your backend service → **Environment** → `DATABASE_URL` |
+| Your laptop | **External** Database URL | `whatsapp-meta-test-backend/.env` → `DATABASE_URL` |
+| Render Web Service (API) | **Internal** Database URL (same region) | Render → backend → Environment → `DATABASE_URL` |
 
-Do not put hostname/user/password in `playgroundSettings`, frontend `.env`, or GitHub.
+## Exact Meta checklist
 
-After setting `DATABASE_URL` locally:
+### A. App basics
 
-```bash
-cd whatsapp-meta-test-backend
-npx prisma db push
-npm run dev
-```
+1. Meta for Developers → your app (type: **Business**).
+2. App settings → **Basic**:
+   - Copy **App ID**
+   - Copy **App Secret** (show → copy)
+   - **App Domains**: add `yetiwize.com` (no https)
+3. Add products if missing:
+   - **WhatsApp**
+   - **Facebook Login for Business**
 
-## Checklist
+### B. Facebook Login for Business → Settings
 
-1. Create or open the Meta app (Business type).
-2. Add **WhatsApp** product + **Facebook Login for Business**.
-3. Create an **Embedded Signup** configuration; copy the **Configuration ID**.
-4. App settings → copy **App ID** and **App Secret**.
-5. Facebook Login for Business → **Settings** (Client OAuth):
-   - Client OAuth login = Yes
-   - Web OAuth login = Yes
-   - Enforce HTTPS = Yes
-   - Embedded Browser OAuth Login = Yes
-   - Use Strict Mode for redirect URIs = Yes
-   - Login with the JavaScript SDK = Yes
-   - **Allowed Domains for the JavaScript SDK**: `yetiwize.com`
-   - **Valid OAuth Redirect URIs**: `https://yetiwize.com/`
-   - App Domains (App settings → Basic): `yetiwize.com`
-   Server token exchange uses only `client_id` + `client_secret` + `code` (no `redirect_uri`).
-6. In the lab UI → Playground: paste App ID, App Secret, Embedded Signup config ID.  
-   These are saved in Postgres (`LabPlatformSettings`) so they survive Render redeploys.  
-   Secrets are encrypted at rest.
-7. Set Public base URL to your API host, e.g. `https://whatsapp-meta-api.onrender.com`.
-8. WhatsApp → Configuration → Callback URL:
-   - `https://whatsapp-meta-api.onrender.com/api/webhooks/whatsapp`
-   - Verify token = `WHATSAPP_VERIFY_TOKEN`
-9. Subscribe webhook fields: `messages`, `message_template_status_update` (and account updates as needed).
-10. For local signature testing without Meta, set `WHATSAPP_WEBHOOK_SKIP_SIGNATURE=1` (never in production).
+Open **Facebook Login for Business → Settings** and set:
 
-## Connect a shop (easy path for owners)
+| Setting | Value |
+| --- | --- |
+| Client OAuth login | Yes |
+| Web OAuth login | Yes |
+| Enforce HTTPS | Yes |
+| Embedded Browser OAuth Login | Yes |
+| Use Strict Mode for redirect URIs | Yes |
+| Login with the JavaScript SDK | Yes |
+| Allowed Domains for the JavaScript SDK | `yetiwize.com` |
+| Valid OAuth Redirect URIs | `https://yetiwize.com/` (with trailing slash) |
 
-1. Log in as business owner (or register a business).
-2. Open **Branches**.
-3. Tap **Connect WhatsApp** on a branch.
-4. Finish the Meta popup (or use **Connect (lab demo)** when Meta App ID is not set yet).
-5. See the phone number on the branch card. Use **Disconnect** to remove it.
+Do **not** put the Render API URL here.
+
+Server token exchange uses only `client_id` + `client_secret` + `code` (no `redirect_uri`).
+
+### C. Embedded Signup configuration (config_id)
+
+1. Facebook Login for Business → **Configurations**.
+2. Click **Create from template**.
+3. Choose **WhatsApp Embedded Signup** template (e.g. “With 60 Expiration Token” if shown).
+4. Finish the wizard → copy the **Configuration ID** (digits only, e.g. `1351089370448613`).
+5. Do **not** paste a full Facebook onboard URL into Playground.
+
+If you created a generic Facebook Login config (not WhatsApp Embedded Signup), Connect will fail with redirect_uri / code errors.
+
+### D. WhatsApp webhook (API host)
+
+1. WhatsApp → **Configuration**.
+2. Callback URL: `https://whatsapp-meta-api.onrender.com/api/webhooks/whatsapp`
+3. Verify token: same as `WHATSAPP_VERIFY_TOKEN` on Render.
+4. Subscribe fields: `messages`, `message_template_status_update`, `account_update` (recommended).
+
+### E. Lab Playground (yetiwize.com → Playground)
+
+Paste and **Save**:
+
+| Field | Value |
+| --- | --- |
+| Meta App ID | from App settings → Basic |
+| Meta App Secret | from App settings → Basic (re-save if Connect still fails) |
+| Embedded Signup config ID | numeric Configuration ID only |
+| Public base URL | `https://whatsapp-meta-api.onrender.com` |
+
+## Connect a shop
+
+1. Log in as business owner.
+2. Open **Branches** → **Connect WhatsApp**.
+3. Finish the Meta popup (click Finish so a `code` is returned).
+4. Wait for “WhatsApp connected”.
 
 You never paste WABA id, Phone Number ID, or access token in the UI.
 
-Server still exchanges the OAuth `code` with `META_APP_SECRET` (never sent to the browser).
+## If you still see “redirect_uri is identical…”
 
-Safe config for the button: `GET /api/v1/integrations/whatsapp/embedded-signup-config`.
+That Meta message is often **not** about your Public base URL. Check in order:
 
-API equivalent:
-
-1. `POST /api/v1/lab/businesses` (or UI) — create business + main branch.
-2. Optional: add more branches `POST /api/v1/lab/businesses/:id/branches`.
-3. Embedded Signup → `POST /api/v1/integrations/whatsapp/connect` with `{ businessId, code, wabaId, phoneNumberId, branchId? }`.
-4. Disconnect one number: `POST /api/v1/integrations/whatsapp/phone-numbers/:id/disconnect`.
+1. App Secret in Playground matches **this** App ID (re-copy and Save).
+2. Config ID is from **WhatsApp Embedded Signup** template (not a normal Login config).
+3. Allowed Domains + Valid OAuth Redirect URIs include `yetiwize.com` / `https://yetiwize.com/`.
+4. Click Connect only once per popup (codes are single-use, ~5 minutes TTL).
+5. Wait for Render to finish deploying the latest backend before testing again.
 
 ## Still requires Meta / business verification
 
 - Tech Provider / Solution Partner status for production Embedded Signup
 - Production messaging outside the 24h window (templates + approval)
 - Display name / business verification
-- Higher throughput tiers
 - App review for some Login for Business permissions

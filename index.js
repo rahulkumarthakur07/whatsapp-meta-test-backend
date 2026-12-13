@@ -61,6 +61,7 @@ import {
 import {
   detectPublicBaseFromRequest,
   getRequestPublicBaseUrl,
+  isFrontendOnlyOrigin,
   isLocalOrigin,
   normalizeOrigin,
   pickBestPublicBase,
@@ -321,6 +322,8 @@ let rememberedPublicBase = playgroundSettings.get().publicBaseUrl || ''
 function rememberPublicBase(url) {
   const next = normalizeOrigin(url)
   if (!next) return
+  // Never persist the frontend (yetiwize.com) as the webhook public base.
+  if (isFrontendOnlyOrigin(next)) return
   if (!shouldAdoptPublicBase(rememberedPublicBase, next)) return
   rememberedPublicBase = next
   if (!isLocalOrigin(next)) playgroundSettings.setPublicBaseUrl(next)
@@ -1120,11 +1123,22 @@ app.post('/api/playground/settings', async (req, res) => {
 })
 
 app.post('/api/lab/public-base', async (req, res) => {
-  const origin = String(req.body?.origin || req.headers['x-lab-public-origin'] || '').trim()
-  if (origin) {
-    rememberPublicBase(origin)
-    await playgroundSettings.setPublicBaseUrlAsync(origin)
+  const origin = normalizeOrigin(String(req.body?.origin || '').trim())
+  if (!origin) {
+    return res.status(400).json({
+      ok: false,
+      error: 'origin required (must be your API host, e.g. https://whatsapp-meta-api.onrender.com)',
+    })
   }
+  if (isFrontendOnlyOrigin(origin)) {
+    return res.status(400).json({
+      ok: false,
+      error:
+        'Public base URL must be the backend API host (Render), not the frontend (yetiwize.com). Example: https://whatsapp-meta-api.onrender.com',
+    })
+  }
+  rememberedPublicBase = origin
+  await playgroundSettings.setPublicBaseUrlAsync(origin)
   res.json({ ok: true, publicBaseUrl: getPublicBase(), config: safeConfig() })
 })
 

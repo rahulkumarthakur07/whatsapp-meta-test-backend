@@ -31,22 +31,48 @@ export async function exchangeEmbeddedSignupCode(opts) {
     return { ok: false, error: 'OAuth code is required' }
   }
 
-  const params = new URLSearchParams({
+  // Official Tech Provider docs: GET with only these three fields (no redirect_uri).
+  // Prefer POST form body so long codes are not mangled in the query string.
+  const form = new URLSearchParams({
     client_id: appId,
     client_secret: appSecret,
     code,
   })
-  const url = `https://graph.facebook.com/${apiVersion}/oauth/access_token?${params}`
-  const response = await fetch(url)
+  // Single attempt only — OAuth codes are one-time. Do not retry with redirect_uri variants.
+  const url = `https://graph.facebook.com/${apiVersion}/oauth/access_token`
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    },
+    body: form.toString(),
+  })
   const body = await response.json().catch(() => ({}))
+
   if (!response.ok || !body?.access_token) {
     const msg = body?.error?.message || `Token exchange failed (${response.status})`
+    const subcode = body?.error?.error_subcode
+    console.warn('[oauth] token exchange failed', {
+      apiVersion,
+      appIdTail: appId.slice(-4),
+      codeLen: code.length,
+      status: response.status,
+      subcode,
+      fbtrace_id: body?.error?.fbtrace_id,
+      message: msg,
+    })
     return {
       ok: false,
       error: msg,
       meta: body,
       hint: /redirect_uri/i.test(msg)
-        ? 'In Meta App Dashboard → Facebook Login for Business → Settings: enable Client OAuth, Web OAuth, Login with JavaScript SDK; add yetiwize.com to Allowed Domains and Valid OAuth Redirect URIs (https://yetiwize.com/). Use a Facebook Login for Business configuration created from the WhatsApp Embedded Signup template. Then Connect again with a fresh popup (codes expire / are single-use).'
+        ? [
+            'This Meta error usually means: (1) wrong App Secret for this App ID,',
+            '(2) config_id is not a WhatsApp Embedded Signup configuration (create from template),',
+            '(3) Allowed Domains / Valid OAuth Redirect URIs missing https://yetiwize.com/,',
+            'or (4) the code was already used / expired. Fix Meta settings, re-save App Secret in Playground, then Connect once more.',
+          ].join(' ')
         : 'Exchange failed. Codes expire in ~5 minutes and are single-use — click Connect WhatsApp again after fixing Meta settings.',
     }
   }
