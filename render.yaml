@@ -1,0 +1,28 @@
+# Render Web Service for the API + Meta webhooks only.
+# Frontend is a separate Static Site / Vite host.
+
+services:
+  - type: web
+    name: whatsapp-meta-test-backend
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: .
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/whatsapp/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: META_APP_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: INSTAGRAM_VERIFY_TOKEN
+        sync: false
+      - key: PLAYGROUND_TOKEN_KEY
+        generateValue: true
