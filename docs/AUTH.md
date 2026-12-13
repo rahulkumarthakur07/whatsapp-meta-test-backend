@@ -48,6 +48,12 @@ Or use the UI **First superadmin** once (`POST /api/v1/auth/bootstrap-superadmin
 All `/api/v1/lab/*`, integrations, and inbox routes require `Authorization: Bearer <token>`.
 Webhooks stay public (Meta signature).
 
+## CORS
+
+The lab frontend sends `Authorization` + `X-Lab-Public-Origin` on authenticated calls.
+Backend `cors.allowedHeaders` in `index.js` must allow both (plus `Content-Type`).
+If login works but `/me` / `/config` / `/businesses` show browser CORS errors, the allowlist is missing `Authorization` - redeploy backend after fixing.
+
 ## Frontend
 
 Open the lab UI → login screen.

@@ -270,7 +270,14 @@ app.set('trust proxy', true)
 app.use(
   cors({
     origin: true,
-    allowedHeaders: ['Content-Type', 'X-Lab-Public-Origin'],
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    // Browser preflight after login includes Authorization - must be allowlisted
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Lab-Public-Origin',
+      'Accept',
+    ],
   }),
 )
 app.use(
