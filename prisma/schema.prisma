@@ -1,0 +1,254 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// Lab tenant — mirrors Slotani Business (not the Slotani DB).
+model LabBusiness {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branches      LabBranch[]
+  staff         LabStaff[]
+  integrations  WhatsAppIntegration[]
+  contacts      WhatsAppContact[]
+  conversations WhatsAppConversation[]
+  automations   WhatsAppAutomation[]
+}
+
+/// Lab branch — mirrors Slotani BusinessBranch (e.g. Durbar Marg).
+model LabBranch {
+  id         String   @id @default(cuid())
+  businessId String
+  business   LabBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  city       String?
+  isMain     Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  phoneNumbers  WhatsAppPhoneNumber[]
+  conversations WhatsAppConversation[]
+  automations   WhatsAppAutomation[]
+  staff         LabStaff[]
+
+  @@index([businessId, isActive])
+}
+
+/// Simple lab RBAC for inbox permissions.
+model LabStaff {
+  id         String   @id @default(cuid())
+  businessId String
+  business   LabBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId   String?
+  branch     LabBranch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  name       String
+  email      String?
+  /// OWNER | BRANCH_MANAGER | STAFF
+  role       String   @default("STAFF")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  assignmentsGiven    WhatsAppAssignment[] @relation("AssignedBy")
+  assignmentsReceived WhatsAppAssignment[] @relation("AssignedTo")
+  conversationsOwned  WhatsAppConversation[] @relation("ConversationAssignee")
+
+  @@index([businessId, role])
+  @@index([branchId])
+}
+
+model WhatsAppIntegration {
+  id                 String    @id @default(cuid())
+  businessId         String
+  business           LabBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  wabaId             String
+  /// AES-256-GCM encrypted access token (never return raw to clients).
+  accessTokenEnc     String
+  accessTokenIv      String
+  accessTokenTag     String
+  tokenExpiresAt     DateTime?
+  /// CONNECTED | NEEDS_REAUTH | DISCONNECTED | ERROR
+  status             String    @default("CONNECTED")
+  wabaSubscribed     Boolean   @default(false)
+  wabaSubscribedAt   DateTime?
+  lastError          String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  phoneNumbers  WhatsAppPhoneNumber[]
+  webhookEvents WhatsAppWebhookEvent[]
+  templates     WhatsAppTemplate[]
+
+  @@unique([businessId, wabaId])
+  @@index([wabaId])
+  @@index([status])
+}
+
+model WhatsAppPhoneNumber {
+  id                 String   @id @default(cuid())
+  integrationId      String
+  integration        WhatsAppIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  /// Null = business-level / centralized routing.
+  branchId           String?
+  branch             LabBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  metaPhoneNumberId  String   @unique
+  displayPhoneNumber String?
+  verifiedName       String?
+  qualityRating      String?
+  /// CONNECTED | PENDING | DISCONNECTED | BANNED
+  status             String   @default("CONNECTED")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  conversations WhatsAppConversation[]
+
+  @@index([integrationId])
+  @@index([branchId])
+}
+
+model WhatsAppContact {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    LabBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// Customer WA id (digits / wa_id).
+  waId        String
+  displayName String?
+  profileJson String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  conversations WhatsAppConversation[]
+
+  @@unique([businessId, waId])
+  @@index([businessId, displayName])
+}
+
+model WhatsAppConversation {
+  id              String   @id @default(cuid())
+  businessId      String
+  business        LabBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId        String?
+  branch          LabBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  phoneNumberId   String
+  phoneNumber     WhatsAppPhoneNumber @relation(fields: [phoneNumberId], references: [id], onDelete: Cascade)
+  contactId       String
+  contact         WhatsAppContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  /// OPEN | ASSIGNED | PENDING | CLOSED
+  status          String   @default("OPEN")
+  assignedStaffId String?
+  assignedStaff   LabStaff? @relation("ConversationAssignee", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  lastMessageAt   DateTime?
+  unreadCount     Int      @default(0)
+  /// Customer service window opens when customer messages (24h).
+  serviceWindowExpiresAt DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  messages    WhatsAppMessage[]
+  assignments WhatsAppAssignment[]
+
+  @@unique([phoneNumberId, contactId])
+  @@index([businessId, status, lastMessageAt])
+  @@index([branchId, status])
+  @@index([assignedStaffId])
+}
+
+model WhatsAppMessage {
+  id              String   @id @default(cuid())
+  conversationId  String
+  conversation    WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  metaMessageId   String?  @unique
+  /// INBOUND | OUTBOUND | INTERNAL_NOTE
+  direction       String
+  /// text | image | audio | video | document | interactive | location | template | unknown
+  messageType     String
+  textContent     String?
+  mediaRef        String?
+  /// PENDING | SENT | DELIVERED | READ | FAILED | RECEIVED
+  deliveryStatus  String   @default("PENDING")
+  errorDetails    String?
+  /// True for staff notes that must never go to Meta.
+  isInternalNote  Boolean  @default(false)
+  timestamp       DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  rawJson         String?
+
+  @@index([conversationId, timestamp])
+  @@index([deliveryStatus])
+}
+
+model WhatsAppAssignment {
+  id               String   @id @default(cuid())
+  conversationId   String
+  conversation     WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  assignedUserId   String
+  assignedUser     LabStaff @relation("AssignedTo", fields: [assignedUserId], references: [id], onDelete: Cascade)
+  assignedByUserId String?
+  assignedByUser   LabStaff? @relation("AssignedBy", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+  assignedAt       DateTime @default(now())
+
+  @@index([conversationId, assignedAt])
+  @@index([assignedUserId])
+}
+
+model WhatsAppWebhookEvent {
+  id              String    @id @default(cuid())
+  /// Dedup key (e.g. meta message id or hash of payload slice).
+  dedupeKey       String    @unique
+  integrationId   String?
+  integration     WhatsAppIntegration? @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  eventType       String
+  rawPayload      String
+  /// RECEIVED | PROCESSING | DONE | FAILED
+  processingStatus String   @default("RECEIVED")
+  errorInfo       String?
+  receivedAt      DateTime  @default(now())
+  processedAt     DateTime?
+
+  @@index([processingStatus, receivedAt])
+  @@index([integrationId])
+}
+
+model WhatsAppTemplate {
+  id              String   @id @default(cuid())
+  integrationId   String
+  integration     WhatsAppIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  metaTemplateId  String?
+  name            String
+  language        String
+  category        String?
+  /// APPROVED | PENDING | REJECTED | PAUSED
+  approvalStatus  String   @default("PENDING")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([integrationId, name, language])
+  @@index([integrationId, approvalStatus])
+}
+
+model WhatsAppAutomation {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    LabBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId    String?
+  branch      LabBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  name        String
+  trigger     String
+  action      String
+  configJson  String   @default("{}")
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([businessId, enabled])
+  @@index([branchId])
+}

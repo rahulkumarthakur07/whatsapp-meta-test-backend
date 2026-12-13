@@ -1,42 +1,42 @@
-# WhatsApp Meta Test — Backend
+# WhatsApp Meta Test — Backend (multi-tenant lab)
 
-Multi-business WhatsApp Cloud API lab.
+Production-shaped **multi-tenant WhatsApp Cloud API** lab.
 
-- One shared webhook (`/webhooks/whatsapp`) for every shop
-- Each business connects with Embedded Signup OAuth (or paste token)
-- AI chat + TTS: **Inworld only**
-- Voice-note STT: **Groq Whisper only**
-- Instagram / Gemini / Ollama / Groq chat / Piper are not part of this lab
+**Does not modify Slotani** `backend/`, `frontend/`, or `mobileApp/`.
 
-## Run locally
+## What you get
+
+- Prisma models: integrations, phones ↔ branches, contacts, conversations, messages, webhooks, templates, automations
+- Embedded Signup / manual connect with **encrypted tokens**
+- Single webhook: `GET|POST /api/webhooks/whatsapp` (signature verify + async queue)
+- BullMQ when `REDIS_URL` is set; otherwise inline workers
+- Socket.IO realtime rooms per business/branch
+- Optional Inworld + Whisper AI (legacy lab paths still present)
+
+## Docs
+
+- `docs/ARCHITECTURE.md` — analysis + plan
+- `docs/IMPLEMENTATION_STATUS.md` — done vs remaining
+- `docs/META_SETUP.md` — Meta console checklist
+
+## Run
 
 ```bash
 cp .env.example .env
 npm install
+npx prisma db push
 npm run dev
 ```
 
-Health: `http://localhost:3001/api/whatsapp/health`
+Health: `http://localhost:3001/api/v1/health`
 
 ## Key routes
 
 | Route | Purpose |
 | --- | --- |
-| `GET/POST /webhooks/whatsapp` | Meta webhook (routes by `phone_number_id`) |
-| `GET/POST /api/businesses` | List / create shops |
-| `POST /api/businesses/:id/whatsapp/oauth` | Finish Embedded Signup (`code` + phone/WABA ids) |
-| `POST /api/businesses/:id/whatsapp/connect-manual` | Lab paste token |
-| `POST /api/whatsapp/simulate-inbound` | Fake inbound without Meta |
-| `POST /api/auto-reply` | Inworld + Whisper settings |
+| `/api/v1/lab/businesses` | Lab tenants + branches |
+| `/api/v1/integrations/whatsapp/connect` | OAuth or manual connect |
+| `/api/v1/whatsapp/conversations` | Shared inbox API |
+| `/api/webhooks/whatsapp` | Central Meta webhook |
 
-## Data on disk
-
-Under `data/` (gitignored):
-
-- `businesses.json` — shops + WhatsApp tokens
-- `playground-settings.json` — Meta App ID / secret / Embedded config / public URL
-- `chat-memory.json`, `knowledge-document.txt`, `auto-reply-settings.json`
-
-## Frontend
-
-Pair with [`whatsapp-meta-test-frontend`](https://github.com/rahulkumarthakur07/whatsapp-meta-test-frontend) on port 5173.
+Frontend: [`whatsapp-meta-test-frontend`](https://github.com/rahulkumarthakur07/whatsapp-meta-test-frontend) → sidebar **Inbox + tenants**.

@@ -62,6 +62,7 @@ import {
   publicBaseContext,
   shouldAdoptPublicBase,
 } from './publicBase.js'
+import { bootstrapMultiTenant } from './src/bootstrapMultiTenant.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 dotenv.config({ path: path.join(__dirname, '.env') })
@@ -1627,63 +1628,47 @@ app.get('/api/whatsapp/events/stream', (req, res) => {
   })
 })
 
-app.get('/webhooks/whatsapp', (req, res) => {
-  const mode = String(req.query['hub.mode'] || '')
-  const token = String(req.query['hub.verify_token'] || '')
-  const challenge = String(req.query['hub.challenge'] || '')
-  if (mode === 'subscribe' && token && token === VERIFY_TOKEN) {
-    webhookVerifiedAt = nowIso()
-    pushEvent({
-      type: 'webhook_verification',
-      messageText: 'Webhook verified by Meta',
-      payload: { mode, challengeReturned: true },
-    })
-    broadcastSse({ kind: 'health', webhookVerifiedAt })
-    return res.status(200).send(challenge)
-  }
-  return res.sendStatus(403)
-})
-
-app.post('/webhooks/whatsapp', (req, res) => {
-  res.sendStatus(200)
-  webhookPostsReceived += 1
-  try {
-    const body = req.body || {}
-    pushEvent({
-      type: 'raw_webhook',
-      messageText: `Webhook POST received (posts=${webhookPostsReceived})`,
-      payload: { source: 'meta_webhook', object: body.object || null },
-    })
-    parseWebhookPayload(body)
-  } catch (err) {
-    console.warn('[webhook] parse failed', err instanceof Error ? err.message : err)
-  }
-})
-
 app.get('/api', (_req, res) => {
   res.json({
     service: 'whatsapp-meta-test-backend',
-    mode: 'multi-business-whatsapp',
+    mode: 'multi-tenant-whatsapp',
     ai: { chat: 'inworld', stt: 'groq-whisper', tts: 'inworld' },
     health: '/api/whatsapp/health',
-    webhook: '/webhooks/whatsapp',
+    healthV1: '/api/v1/health',
+    webhook: '/api/webhooks/whatsapp',
+    webhookLegacy: '/webhooks/whatsapp',
+    integrations: '/api/v1/integrations/whatsapp',
     businesses: '/api/businesses',
+    labBusinesses: '/api/v1/lab/businesses',
   })
 })
 
 app.get('/', (_req, res) => {
   res.json({
     service: 'whatsapp-meta-test-backend',
-    note: 'WhatsApp-only multi-business API. Run whatsapp-meta-test-frontend on :5173.',
+    note: 'Multi-tenant WhatsApp lab (Prisma). Run whatsapp-meta-test-frontend on :5173. Does not modify Slotani apps.',
     health: '/api/whatsapp/health',
-    webhook: '/webhooks/whatsapp',
+    healthV1: '/api/v1/health',
+    webhook: '/api/webhooks/whatsapp',
   })
 })
 
-app.listen(PORT, () => {
-  console.log(`WhatsApp multi-business lab listening on http://localhost:${PORT}`)
-  console.log(`Webhook: http://localhost:${PORT}/webhooks/whatsapp`)
-  console.log(`AI: Inworld chat/TTS · Whisper STT`)
-  console.log(`Businesses: ${businessStore.count()} (${businessStore.connectedCount()} connected)`)
-  console.log(`Inworld key: ${inworldApiKey ? 'yes' : 'no'} · Groq Whisper key: ${groqApiKey ? 'yes' : 'no'}`)
+await bootstrapMultiTenant(app, {
+  dataDir: DATA_DIR,
+  apiVersion: API_VERSION,
+  verifyToken: VERIFY_TOKEN,
+  port: PORT,
+  getMetaApp: () => {
+    const pg = playgroundSettings.get()
+    return {
+      metaAppId: pg.metaAppId || process.env.META_APP_ID || '',
+      metaAppSecret: pg.metaAppSecret || process.env.META_APP_SECRET || '',
+    }
+  },
 })
+
+console.log(`WhatsApp multi-tenant lab listening on http://localhost:${PORT}`)
+console.log(`Webhook: http://localhost:${PORT}/api/webhooks/whatsapp`)
+console.log(`AI: Inworld chat/TTS · Whisper STT (optional)`)
+console.log(`Legacy JSON businesses: ${businessStore.count()} (${businessStore.connectedCount()} connected)`)
+console.log(`Inworld key: ${inworldApiKey ? 'yes' : 'no'} · Groq Whisper key: ${groqApiKey ? 'yes' : 'no'}`)
