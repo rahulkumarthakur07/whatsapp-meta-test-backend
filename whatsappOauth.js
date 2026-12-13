@@ -123,6 +123,90 @@ export async function subscribeWabaApps(opts) {
 }
 
 /**
+ * When WA_EMBEDDED_SIGNUP postMessage is missing phone/waba ids,
+ * discover them with the exchanged business token.
+ * @param {object} opts
+ * @param {string} opts.accessToken
+ * @param {string} [opts.preferredWabaId]
+ * @param {string} [opts.preferredPhoneNumberId]
+ * @param {string} [opts.apiVersion]
+ */
+export async function discoverWhatsAppAssets(opts) {
+  const token = String(opts.accessToken || '').trim()
+  const apiVersion = String(opts.apiVersion || process.env.WHATSAPP_API_VERSION || DEFAULT_API_VERSION)
+    .replace(/^\/+|\/+$/g, '')
+  if (!token) return { ok: false, error: 'accessToken required' }
+
+  const preferredWabaId = String(opts.preferredWabaId || '').trim()
+  const preferredPhoneNumberId = String(opts.preferredPhoneNumberId || '').trim()
+
+  /** @type {Array<{ wabaId: string, phoneNumberId: string, displayPhoneNumber?: string|null, verifiedName?: string|null }>} */
+  const found = []
+
+  async function phonesForWaba(wabaId) {
+    const url = `https://graph.facebook.com/${apiVersion}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name`
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+    const body = await response.json().catch(() => ({}))
+    if (!response.ok) return []
+    const list = Array.isArray(body?.data) ? body.data : []
+    return list.map((row) => ({
+      wabaId,
+      phoneNumberId: String(row.id || ''),
+      displayPhoneNumber: row.display_phone_number || null,
+      verifiedName: row.verified_name || null,
+    })).filter((row) => row.phoneNumberId)
+  }
+
+  if (preferredWabaId) {
+    found.push(...(await phonesForWaba(preferredWabaId)))
+  }
+
+  if (!found.length) {
+    // Client token from Embedded Signup can list shared / owned WABAs.
+    const wabaUrl = `https://graph.facebook.com/${apiVersion}/me/whatsapp_business_accounts?fields=id,name`
+    const wabaRes = await fetch(wabaUrl, { headers: { Authorization: `Bearer ${token}` } })
+    const wabaBody = await wabaRes.json().catch(() => ({}))
+    const wabas = Array.isArray(wabaBody?.data) ? wabaBody.data : []
+    for (const waba of wabas) {
+      const id = String(waba.id || '').trim()
+      if (!id) continue
+      found.push(...(await phonesForWaba(id)))
+    }
+  }
+
+  if (!found.length) {
+    return {
+      ok: false,
+      error:
+        'Could not find a WhatsApp phone number for this login. Complete Embedded Signup with a phone selected, or wait for WA_EMBEDDED_SIGNUP session info.',
+    }
+  }
+
+  let chosen = found[0]
+  if (preferredPhoneNumberId) {
+    chosen = found.find((row) => row.phoneNumberId === preferredPhoneNumberId) || chosen
+  }
+  if (preferredWabaId) {
+    const sameWaba = found.filter((row) => row.wabaId === preferredWabaId)
+    if (sameWaba.length) {
+      chosen =
+        (preferredPhoneNumberId
+          ? sameWaba.find((row) => row.phoneNumberId === preferredPhoneNumberId)
+          : null) || sameWaba[0]
+    }
+  }
+
+  return {
+    ok: true,
+    wabaId: chosen.wabaId,
+    phoneNumberId: chosen.phoneNumberId,
+    displayPhoneNumber: chosen.displayPhoneNumber || null,
+    verifiedName: chosen.verifiedName || null,
+    candidates: found.length,
+  }
+}
+
+/**
  * Register a phone number for Cloud API after Embedded Signup.
  * @param {object} opts
  * @param {string} opts.accessToken

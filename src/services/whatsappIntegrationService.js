@@ -3,6 +3,7 @@
  */
 
 import {
+  discoverWhatsAppAssets,
   exchangeEmbeddedSignupCode,
   fetchPhoneDetails,
   registerPhoneNumber,
@@ -87,8 +88,28 @@ export function createWhatsAppIntegrationService(deps) {
     })
     if (!exchanged.ok) return { ok: false, error: exchanged.error, meta: exchanged.meta, status: 400 }
 
-    const phoneNumberId = String(opts.phoneNumberId || '').trim()
-    const wabaId = String(opts.wabaId || '').trim()
+    let phoneNumberId = String(opts.phoneNumberId || '').trim()
+    let wabaId = String(opts.wabaId || '').trim()
+    let discoveredDisplay = null
+    let discoveredName = null
+
+    // Browser postMessage often misses phone_number_id; discover from Graph with the token.
+    if (!phoneNumberId || !wabaId) {
+      const discovered = await discoverWhatsAppAssets({
+        accessToken: exchanged.accessToken,
+        preferredWabaId: wabaId || undefined,
+        preferredPhoneNumberId: phoneNumberId || undefined,
+        apiVersion,
+      })
+      if (!discovered.ok) {
+        return { ok: false, error: discovered.error, status: 400 }
+      }
+      phoneNumberId = discovered.phoneNumberId
+      wabaId = discovered.wabaId
+      discoveredDisplay = discovered.displayPhoneNumber
+      discoveredName = discovered.verifiedName
+    }
+
     if (!phoneNumberId) {
       return {
         ok: false,
@@ -165,16 +186,20 @@ export function createWhatsAppIntegrationService(deps) {
           integrationId: integration.id,
           branchId: opts.branchId || null,
           metaPhoneNumberId: phoneNumberId,
-          displayPhoneNumber: details.ok ? details.displayPhoneNumber : null,
-          verifiedName: details.ok ? details.verifiedName : null,
+          displayPhoneNumber: details.ok
+            ? details.displayPhoneNumber
+            : discoveredDisplay,
+          verifiedName: details.ok ? details.verifiedName : discoveredName,
           qualityRating: details.ok ? details.qualityRating || null : null,
           status: 'CONNECTED',
         },
         update: {
           integrationId: integration.id,
           branchId: opts.branchId !== undefined ? opts.branchId || null : undefined,
-          displayPhoneNumber: details.ok ? details.displayPhoneNumber : undefined,
-          verifiedName: details.ok ? details.verifiedName : undefined,
+          displayPhoneNumber: details.ok
+            ? details.displayPhoneNumber
+            : discoveredDisplay || undefined,
+          verifiedName: details.ok ? details.verifiedName : discoveredName || undefined,
           qualityRating: details.ok ? details.qualityRating || null : undefined,
           status: 'CONNECTED',
         },
