@@ -12,6 +12,18 @@ import {
   refreshAccessToken,
   revokeAccessToken,
 } from '../tiktok/oauth.js'
+import {
+  BUSINESS_MESSAGING_DEFAULT_SCOPES,
+  BUSINESS_MESSAGING_DOCS,
+  exchangeBusinessAuthCode,
+  getBusinessMessagingWebhook,
+  listConversations as bizListConversations,
+  listMessages as bizListMessages,
+  refreshBusinessAccessToken,
+  sendSenderAction,
+  sendTextMessage,
+  subscribeBusinessMessagingWebhook,
+} from '../tiktok/businessMessaging.js'
 
 /**
  * @param {object} deps
@@ -23,7 +35,7 @@ import {
 export function createTikTokIntegrationService(deps) {
   const { prisma, crypto: tokenCrypto, settings, getPublicBaseUrl } = deps
 
-  /** @type {Map<string, { businessId: string, redirectUri: string, returnOrigin: string, createdAt: number }>} */
+  /** @type {Map<string, { businessId: string, redirectUri: string, returnOrigin: string, apiKind: string, createdAt: number }>} */
   const oauthStates = new Map()
   const STATE_TTL_MS = 15 * 60 * 1000
 
@@ -84,6 +96,11 @@ export function createTikTokIntegrationService(deps) {
     return `${base}/api/webhooks/tiktok`
   }
 
+  function businessMessagingWebhookUrl() {
+    const base = String(getPublicBaseUrl() || '').replace(/\/$/, '')
+    return `${base}/api/webhooks/tiktok-business`
+  }
+
   /**
    * @param {import('@prisma/client').TikTokIntegration} row
    */
@@ -98,6 +115,7 @@ export function createTikTokIntegrationService(deps) {
       displayName: row.displayName,
       username: row.username,
       avatarUrl: row.avatarUrl,
+      apiKind: row.apiKind || 'LOGIN_KIT',
       scopes: row.scopes,
       status: row.status,
       lastError: row.lastError,
@@ -120,8 +138,10 @@ export function createTikTokIntegrationService(deps) {
       publicApp,
       redirectUri,
       webhookCallbackUrl: webhookCallbackUrl(),
+      businessMessagingWebhookUrl: businessMessagingWebhookUrl(),
       authorizeBase: 'https://www.tiktok.com/v2/auth/authorize/',
       sandboxMode: app.sandboxMode,
+      messagingDocs: BUSINESS_MESSAGING_DOCS,
     }
   }
 
@@ -149,6 +169,7 @@ export function createTikTokIntegrationService(deps) {
       businessId,
       redirectUri: bundle.redirectUri,
       returnOrigin,
+      apiKind: 'LOGIN_KIT',
       createdAt: Date.now(),
     })
     const url = buildAuthorizeUrl({
@@ -165,6 +186,75 @@ export function createTikTokIntegrationService(deps) {
       redirectUri: bundle.redirectUri,
       returnOrigin,
       scopes: bundle.app.scopes,
+      apiKind: 'LOGIN_KIT',
+    }
+  }
+
+  /**
+   * Business Messaging authorize (TikTok account holder URL / message scopes).
+   * @param {string} businessId
+   * @param {{ returnOrigin?: string }} [opts]
+   */
+  async function startBusinessMessagingOAuth(businessId, opts = {}) {
+    pruneStates()
+    const bundle = await getConfigBundle()
+    if (!bundle.app.clientKey || !bundle.app.clientSecret) {
+      return {
+        ok: false,
+        error: 'TikTok client key/secret missing. Save them under TikTok → App settings first.',
+      }
+    }
+    const returnOrigin =
+      normalizeReturnOrigin(bundle.app.frontendOrigin) ||
+      normalizeReturnOrigin(opts.returnOrigin) ||
+      normalizeReturnOrigin(process.env.LAB_FRONTEND_ORIGIN) ||
+      'http://localhost:5173'
+    const scopes =
+      String(bundle.app.messagingScopes || '').trim() || BUSINESS_MESSAGING_DEFAULT_SCOPES
+    const state = crypto.randomBytes(24).toString('hex')
+    oauthStates.set(state, {
+      businessId,
+      redirectUri: bundle.redirectUri,
+      returnOrigin,
+      apiKind: 'BUSINESS_MESSAGING',
+      createdAt: Date.now(),
+    })
+
+    let url = ''
+    const pasted = String(bundle.app.messagingAuthUrl || '').trim()
+    if (pasted) {
+      try {
+        const u = new URL(pasted)
+        u.searchParams.set('state', state)
+        if (!u.searchParams.get('redirect_uri')) {
+          u.searchParams.set('redirect_uri', bundle.redirectUri)
+        }
+        if (!u.searchParams.get('client_key')) {
+          u.searchParams.set('client_key', bundle.app.clientKey)
+        }
+        url = u.toString()
+      } catch {
+        url = ''
+      }
+    }
+    if (!url) {
+      url = buildAuthorizeUrl({
+        clientKey: bundle.app.clientKey,
+        redirectUri: bundle.redirectUri,
+        scope: scopes,
+        state,
+        disableAutoAuth: 1,
+      })
+    }
+
+    return {
+      ok: true,
+      authorizeUrl: url,
+      state,
+      redirectUri: bundle.redirectUri,
+      returnOrigin,
+      scopes,
+      apiKind: 'BUSINESS_MESSAGING',
     }
   }
 
@@ -198,12 +288,22 @@ export function createTikTokIntegrationService(deps) {
       }
     }
 
-    const token = await exchangeCodeForToken({
-      clientKey: app.clientKey,
-      clientSecret: app.clientSecret,
-      code,
-      redirectUri: pending.redirectUri,
-    })
+    const apiKind =
+      pending.apiKind === 'BUSINESS_MESSAGING' ? 'BUSINESS_MESSAGING' : 'LOGIN_KIT'
+    const token =
+      apiKind === 'BUSINESS_MESSAGING'
+        ? await exchangeBusinessAuthCode({
+            clientId: app.clientKey,
+            clientSecret: app.clientSecret,
+            authCode: code,
+            redirectUri: pending.redirectUri,
+          })
+        : await exchangeCodeForToken({
+            clientKey: app.clientKey,
+            clientSecret: app.clientSecret,
+            code,
+            redirectUri: pending.redirectUri,
+          })
     if (!token.ok || !token.accessToken || !token.openId) {
       return {
         ok: false,
@@ -214,8 +314,10 @@ export function createTikTokIntegrationService(deps) {
     }
 
     let profile = null
-    const info = await fetchUserInfo({ accessToken: token.accessToken })
-    if (info.ok) profile = info.user
+    if (apiKind === 'LOGIN_KIT') {
+      const info = await fetchUserInfo({ accessToken: token.accessToken })
+      if (info.ok) profile = info.user
+    }
 
     const access = encryptToken(token.accessToken)
     const refresh = encryptToken(token.refreshToken || '')
@@ -225,6 +327,11 @@ export function createTikTokIntegrationService(deps) {
       token.refreshExpiresIn != null
         ? new Date(Date.now() + Number(token.refreshExpiresIn) * 1000)
         : null
+    const scopes =
+      token.scope ||
+      (apiKind === 'BUSINESS_MESSAGING'
+        ? app.messagingScopes || BUSINESS_MESSAGING_DEFAULT_SCOPES
+        : app.scopes)
 
     const row = await prisma.tikTokIntegration.upsert({
       where: {
@@ -236,6 +343,7 @@ export function createTikTokIntegrationService(deps) {
       create: {
         businessId: pending.businessId,
         openId: token.openId,
+        apiKind,
         unionId: profile?.union_id || null,
         displayName: profile?.display_name || null,
         username: profile?.username || null,
@@ -246,7 +354,7 @@ export function createTikTokIntegrationService(deps) {
         refreshTokenEnc: refresh.enc,
         refreshTokenIv: refresh.iv,
         refreshTokenTag: refresh.tag,
-        scopes: token.scope || app.scopes,
+        scopes,
         tokenExpiresAt: expiresAt,
         refreshExpiresAt,
         status: 'CONNECTED',
@@ -254,6 +362,7 @@ export function createTikTokIntegrationService(deps) {
         profileJson: profile ? JSON.stringify(profile) : null,
       },
       update: {
+        apiKind,
         unionId: profile?.union_id || undefined,
         displayName: profile?.display_name || undefined,
         username: profile?.username || undefined,
@@ -264,7 +373,7 @@ export function createTikTokIntegrationService(deps) {
         refreshTokenEnc: refresh.enc,
         refreshTokenIv: refresh.iv,
         refreshTokenTag: refresh.tag,
-        scopes: token.scope || app.scopes,
+        scopes,
         tokenExpiresAt: expiresAt,
         refreshExpiresAt,
         status: 'CONNECTED',
@@ -314,6 +423,10 @@ export function createTikTokIntegrationService(deps) {
         refreshTokenEnc: refresh.enc,
         refreshTokenIv: refresh.iv,
         refreshTokenTag: refresh.tag,
+        apiKind:
+          String(body.apiKind || '').toUpperCase() === 'BUSINESS_MESSAGING'
+            ? 'BUSINESS_MESSAGING'
+            : 'LOGIN_KIT',
         scopes: String(body.scopes || '').trim() || (await settings.get()).scopes,
         tokenExpiresAt: body.expiresIn
           ? new Date(Date.now() + Number(body.expiresIn) * 1000)
@@ -323,6 +436,10 @@ export function createTikTokIntegrationService(deps) {
         profileJson: profile ? JSON.stringify(profile) : null,
       },
       update: {
+        apiKind:
+          String(body.apiKind || '').toUpperCase() === 'BUSINESS_MESSAGING'
+            ? 'BUSINESS_MESSAGING'
+            : undefined,
         accessTokenEnc: access.enc,
         accessTokenIv: access.iv,
         accessTokenTag: access.tag,
@@ -359,11 +476,18 @@ export function createTikTokIntegrationService(deps) {
     const needsRefresh = expiresAt && expiresAt < Date.now() + 60_000
     if (needsRefresh && refresh) {
       const app = await settings.get()
-      const refreshed = await refreshAccessToken({
-        clientKey: app.clientKey,
-        clientSecret: app.clientSecret,
-        refreshToken: refresh,
-      })
+      const isBiz = row.apiKind === 'BUSINESS_MESSAGING'
+      const refreshed = isBiz
+        ? await refreshBusinessAccessToken({
+            clientId: app.clientKey,
+            clientSecret: app.clientSecret,
+            refreshToken: refresh,
+          })
+        : await refreshAccessToken({
+            clientKey: app.clientKey,
+            clientSecret: app.clientSecret,
+            refreshToken: refresh,
+          })
       if (refreshed.ok && refreshed.accessToken) {
         const encA = encryptToken(refreshed.accessToken)
         const encR = encryptToken(refreshed.refreshToken || refresh)
@@ -611,9 +735,113 @@ export function createTikTokIntegrationService(deps) {
     }
   }
 
+  async function subscribeMessagingWebhook() {
+    const app = await settings.get()
+    if (!app.clientKey || !app.clientSecret) {
+      return { ok: false, error: 'TikTok client key/secret missing' }
+    }
+    return subscribeBusinessMessagingWebhook({
+      appId: app.clientKey,
+      secret: app.clientSecret,
+      eventType: 'DIRECT_MESSAGE',
+      callbackUrl: businessMessagingWebhookUrl(),
+    })
+  }
+
+  async function getMessagingWebhookConfig() {
+    const app = await settings.get()
+    if (!app.clientKey || !app.clientSecret) {
+      return { ok: false, error: 'TikTok client key/secret missing' }
+    }
+    return getBusinessMessagingWebhook({
+      appId: app.clientKey,
+      secret: app.clientSecret,
+      eventType: 'DIRECT_MESSAGE',
+    })
+  }
+
+  async function listMessagingConversations(integrationId, opts = {}) {
+    const row = await getById(integrationId)
+    if (!row) return { ok: false, error: 'Integration not found' }
+    if (row.apiKind !== 'BUSINESS_MESSAGING') {
+      return {
+        ok: false,
+        error: 'This connection is Login Kit only. Connect with Business Messaging first.',
+      }
+    }
+    const access = await getAccessToken(row)
+    if (!access) return { ok: false, error: 'No access token — reconnect Business Messaging' }
+    const result = await bizListConversations({
+      accessToken: access,
+      businessId: row.openId,
+      conversationType: opts.conversationType || 'SINGLE',
+      limit: opts.limit,
+      cursor: opts.cursor,
+    })
+    if (!result.ok) return result
+    return {
+      ok: true,
+      conversations: result.data?.conversations || [],
+      hasMore: Boolean(result.data?.has_more),
+      cursor: result.data?.cursor,
+      raw: result.raw,
+    }
+  }
+
+  async function listMessagingMessages(integrationId, conversationId) {
+    const row = await getById(integrationId)
+    if (!row) return { ok: false, error: 'Integration not found' }
+    if (row.apiKind !== 'BUSINESS_MESSAGING') {
+      return { ok: false, error: 'Business Messaging connection required' }
+    }
+    const access = await getAccessToken(row)
+    if (!access) return { ok: false, error: 'No access token — reconnect Business Messaging' }
+    const result = await bizListMessages({
+      accessToken: access,
+      businessId: row.openId,
+      conversationId,
+    })
+    if (!result.ok) return result
+    return {
+      ok: true,
+      messages: result.data?.messages || [],
+      participants: result.data?.participants || [],
+      raw: result.raw,
+    }
+  }
+
+  async function sendMessagingText(integrationId, conversationId, text) {
+    const row = await getById(integrationId)
+    if (!row) return { ok: false, error: 'Integration not found' }
+    if (row.apiKind !== 'BUSINESS_MESSAGING') {
+      return { ok: false, error: 'Business Messaging connection required' }
+    }
+    const access = await getAccessToken(row)
+    if (!access) return { ok: false, error: 'No access token — reconnect Business Messaging' }
+    await sendSenderAction({
+      accessToken: access,
+      businessId: row.openId,
+      conversationId,
+      action: 'TYPING',
+    }).catch(() => null)
+    const result = await sendTextMessage({
+      accessToken: access,
+      businessId: row.openId,
+      conversationId,
+      text,
+    })
+    if (!result.ok) return result
+    return {
+      ok: true,
+      messageId: result.data?.message?.message_id || null,
+      raw: result.raw,
+    }
+  }
+
   return {
     getConfigBundle,
     startOAuth,
+    startBusinessMessagingOAuth,
     completeOAuth,
     connectManual,
     listForBusiness,
@@ -628,5 +856,11 @@ export function createTikTokIntegrationService(deps) {
     listWebhookEvents,
     defaultRedirectUri,
     webhookCallbackUrl,
+    businessMessagingWebhookUrl,
+    subscribeMessagingWebhook,
+    getMessagingWebhookConfig,
+    listMessagingConversations,
+    listMessagingMessages,
+    sendMessagingText,
   }
 }

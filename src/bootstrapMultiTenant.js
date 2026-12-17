@@ -289,6 +289,9 @@ export async function bootstrapMultiTenant(app, opts) {
 
   app.post('/api/webhooks/tiktok', handleTikTokWebhookPost)
   app.post('/webhooks/tiktok', handleTikTokWebhookPost)
+  // Business Messaging DIRECT_MESSAGE callback (same ingest, dedicated URL for portal config)
+  app.post('/api/webhooks/tiktok-business', handleTikTokWebhookPost)
+  app.post('/webhooks/tiktok-business', handleTikTokWebhookPost)
   // Health/ping for operators pasting the callback URL
   app.get('/api/webhooks/tiktok', (_req, res) => {
     res.json({
@@ -299,6 +302,13 @@ export async function bootstrapMultiTenant(app, opts) {
   })
   app.get('/webhooks/tiktok', (_req, res) => {
     res.json({ ok: true, channel: 'tiktok', alias: true })
+  })
+  app.get('/api/webhooks/tiktok-business', (_req, res) => {
+    res.json({
+      ok: true,
+      channel: 'tiktok-business-messaging',
+      note: 'Use with /business/webhook/update/ event_type=DIRECT_MESSAGE. Docs: Business Messaging webhooks v1.3.',
+    })
   })
 
   const server = http.createServer(app)

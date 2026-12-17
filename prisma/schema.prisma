@@ -324,6 +324,10 @@ model TikTokAppConfig {
   frontendOrigin     String   @default("")
   /// Comma-separated Login Kit scopes
   scopes             String   @default("user.info.basic,user.info.profile")
+  /// Business Messaging scopes (message.list.*)
+  messagingScopes    String   @default("user.info.basic,user.info.profile,user.account.type,message.list.read,message.list.send,message.list.manage")
+  /// Optional paste of portal "TikTok account holder authorization URL" (base; state appended at connect)
+  messagingAuthUrl   String   @default("") @db.Text
   /// Sandbox vs production note for operators (does not change TikTok APIs by itself)
   sandboxMode        Boolean  @default(true)
   notes              String   @default("") @db.Text
@@ -331,7 +335,7 @@ model TikTokAppConfig {
   updatedAt          DateTime @updatedAt
 }
 
-/// Per-tenant TikTok user connection (Login Kit open_id + encrypted tokens).
+/// Per-tenant TikTok user connection (Login Kit or Business Messaging).
 model TikTokIntegration {
   id                 String    @id @default(cuid())
   businessId         String
@@ -341,6 +345,8 @@ model TikTokIntegration {
   displayName        String?
   username           String?
   avatarUrl          String?
+  /// LOGIN_KIT | BUSINESS_MESSAGING
+  apiKind            String    @default("LOGIN_KIT")
   accessTokenEnc     String
   accessTokenIv      String
   accessTokenTag     String
@@ -362,6 +368,7 @@ model TikTokIntegration {
   @@unique([businessId, openId])
   @@index([openId])
   @@index([businessId, status])
+  @@index([apiKind, status])
 }
 
 model TikTokWebhookEvent {

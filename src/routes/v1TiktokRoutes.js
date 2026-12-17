@@ -32,6 +32,7 @@ export function createV1TikTokRouter(deps) {
       settings: bundle.publicApp,
       redirectUri: bundle.redirectUri,
       webhookCallbackUrl: bundle.webhookCallbackUrl,
+      businessMessagingWebhookUrl: bundle.businessMessagingWebhookUrl,
       authorizeBase: bundle.authorizeBase,
       docs: {
         overview: 'https://developers.tiktok.com/doc/overview/',
@@ -40,6 +41,7 @@ export function createV1TikTokRouter(deps) {
         webhooks: 'https://developers.tiktok.com/doc/webhooks-overview',
         webhookEvents: 'https://developers.tiktok.com/doc/webhooks-events',
         sandbox: 'https://developers.tiktok.com/doc/sandbox/',
+        ...(bundle.messagingDocs || {}),
       },
       actor: { role: req.labUser.role, businessId: req.labUser.businessId },
     })
@@ -125,9 +127,33 @@ export function createV1TikTokRouter(deps) {
       String(req.body?.returnOrigin || '').trim() ||
       String(req.get('X-Lab-Public-Origin') || '').trim() ||
       String(req.get('Origin') || '').trim()
-    const result = await tiktok.startOAuth(businessId, { returnOrigin })
+    const kind = String(req.body?.apiKind || 'LOGIN_KIT').toUpperCase()
+    const result =
+      kind === 'BUSINESS_MESSAGING'
+        ? await tiktok.startBusinessMessagingOAuth(businessId, { returnOrigin })
+        : await tiktok.startOAuth(businessId, { returnOrigin })
     if (!result.ok) return res.status(400).json(result)
     res.json(result)
+  })
+
+  router.post('/integrations/tiktok/messaging/webhook/subscribe', requireRole('SUPERADMIN'), async (_req, res) => {
+    const result = await tiktok.subscribeMessagingWebhook()
+    if (!result.ok) return res.status(400).json(result)
+    res.json({
+      ok: true,
+      data: result.data,
+      callbackUrl: tiktok.businessMessagingWebhookUrl(),
+    })
+  })
+
+  router.get('/integrations/tiktok/messaging/webhook', requireRole('SUPERADMIN'), async (_req, res) => {
+    const result = await tiktok.getMessagingWebhookConfig()
+    if (!result.ok) return res.status(400).json(result)
+    res.json({
+      ok: true,
+      data: result.data,
+      callbackUrl: tiktok.businessMessagingWebhookUrl(),
+    })
   })
 
   router.post('/integrations/tiktok/connect-manual', async (req, res) => {
@@ -197,6 +223,55 @@ export function createV1TikTokRouter(deps) {
     if (!result.ok) return res.status(400).json(result)
     res.json(result)
   })
+
+  router.get('/integrations/tiktok/:integrationId/messaging/conversations', async (req, res) => {
+    const row = await tiktok.getById(req.params.integrationId)
+    if (!row) return res.status(404).json({ ok: false, error: 'Not found' })
+    const gate = assertBusinessAccess(req, row.businessId)
+    if (!gate.ok) return deny(res, gate)
+    const result = await tiktok.listMessagingConversations(row.id, {
+      conversationType: req.query.conversationType || 'SINGLE',
+      limit: req.query.limit,
+      cursor: req.query.cursor,
+    })
+    if (!result.ok) return res.status(400).json(result)
+    res.json(result)
+  })
+
+  router.get(
+    '/integrations/tiktok/:integrationId/messaging/conversations/:conversationId/messages',
+    async (req, res) => {
+      const row = await tiktok.getById(req.params.integrationId)
+      if (!row) return res.status(404).json({ ok: false, error: 'Not found' })
+      const gate = assertBusinessAccess(req, row.businessId)
+      if (!gate.ok) return deny(res, gate)
+      const result = await tiktok.listMessagingMessages(
+        row.id,
+        decodeURIComponent(req.params.conversationId),
+      )
+      if (!result.ok) return res.status(400).json(result)
+      res.json(result)
+    },
+  )
+
+  router.post(
+    '/integrations/tiktok/:integrationId/messaging/conversations/:conversationId/send',
+    async (req, res) => {
+      const row = await tiktok.getById(req.params.integrationId)
+      if (!row) return res.status(404).json({ ok: false, error: 'Not found' })
+      const gate = assertBusinessAccess(req, row.businessId)
+      if (!gate.ok) return deny(res, gate)
+      const text = String(req.body?.text || '').trim()
+      if (!text) return res.status(400).json({ ok: false, error: 'text required' })
+      const result = await tiktok.sendMessagingText(
+        row.id,
+        decodeURIComponent(req.params.conversationId),
+        text,
+      )
+      if (!result.ok) return res.status(400).json(result)
+      res.json(result)
+    },
+  )
 
   return router
 }

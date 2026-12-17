@@ -10,11 +10,14 @@ Do not change Slotani `backend/` / `frontend/` / `mobileApp/` for this track.
 | --- | --- |
 | App credentials (client key / secret) | TikTok → App settings (SUPERADMIN) |
 | Login Kit OAuth connect | TikTok → Connect |
+| Business Messaging OAuth + DMs | TikTok → Connect / Messaging |
 | Manual token paste (sandbox) | TikTok → Connect |
-| Webhook callback + signature verify | `POST /api/webhooks/tiktok` |
+| Login Kit webhook | `POST /api/webhooks/tiktok` |
+| Business Messaging webhook | `POST /api/webhooks/tiktok-business` (`DIRECT_MESSAGE`) |
 | Webhook event log + simulate inject | TikTok → Webhooks |
 | User info `/v2/user/info/` | TikTok → Profile & videos |
 | Video list / query | TikTok → Profile & videos |
+| Conversations / send text | TikTok → Messaging |
 | `authorization.removed` cleanup | Webhook worker marks connection disconnected |
 
 ## Developer Portal checklist
@@ -27,6 +30,9 @@ Do not change Slotani `backend/` / `frontend/` / `mobileApp/` for this track.
    - `{PUBLIC_BASE_URL}/api/webhooks/tiktok`
 5. Copy Client key + Client secret into the lab TikTok settings UI.
 6. Scopes (example): `user.info.basic,user.info.profile` (add video scopes when needed).
+7. For DMs: enable Business Messaging on the Business API app, then use **Connect Business Messaging**.
+8. Subscribe DIRECT_MESSAGE webhook (Messaging tab) to:
+   - `{PUBLIC_BASE_URL}/api/webhooks/tiktok-business`
 
 Docs:
 
@@ -34,6 +40,7 @@ Docs:
 - Webhooks: https://developers.tiktok.com/doc/webhooks-overview
 - Events: https://developers.tiktok.com/doc/webhooks-events
 - Login Kit Web: https://developers.tiktok.com/doc/login-kit-web
+- Business Messaging get started: https://business-api.tiktok.com/portal/docs/business-messaging-api-get-started/v1.3
 
 ## Local env (optional)
 

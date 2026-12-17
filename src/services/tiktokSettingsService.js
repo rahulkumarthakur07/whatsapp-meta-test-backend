@@ -43,6 +43,11 @@ export function createTikTokSettingsService(deps) {
         redirectUri: String(process.env.TIKTOK_REDIRECT_URI || '').trim(),
         frontendOrigin: String(process.env.LAB_FRONTEND_ORIGIN || '').trim().replace(/\/$/, ''),
         scopes: String(process.env.TIKTOK_SCOPES || 'user.info.basic,user.info.profile').trim(),
+        messagingScopes: String(
+          process.env.TIKTOK_MESSAGING_SCOPES ||
+            'user.info.basic,user.info.profile,user.account.type,message.list.read,message.list.send,message.list.manage',
+        ).trim(),
+        messagingAuthUrl: String(process.env.TIKTOK_MESSAGING_AUTH_URL || '').trim(),
         sandboxMode: String(process.env.TIKTOK_SANDBOX_MODE || '1').trim() !== '0',
         notes: '',
       },
@@ -69,6 +74,10 @@ export function createTikTokSettingsService(deps) {
       redirectUri: row.redirectUri || '',
       frontendOrigin: normalizeOrigin(row.frontendOrigin || process.env.LAB_FRONTEND_ORIGIN || ''),
       scopes: row.scopes || 'user.info.basic,user.info.profile',
+      messagingScopes:
+        row.messagingScopes ||
+        'user.info.basic,user.info.profile,user.account.type,message.list.read,message.list.send,message.list.manage',
+      messagingAuthUrl: row.messagingAuthUrl || '',
       sandboxMode: row.sandboxMode !== false,
       notes: row.notes || '',
       updatedAt: row.updatedAt?.toISOString?.() || null,
@@ -90,6 +99,8 @@ export function createTikTokSettingsService(deps) {
       redirectUri: s.redirectUri,
       frontendOrigin: s.frontendOrigin,
       scopes: s.scopes,
+      messagingScopes: s.messagingScopes,
+      messagingAuthUrl: s.messagingAuthUrl,
       sandboxMode: s.sandboxMode,
       notes: s.notes,
       updatedAt: s.updatedAt,
@@ -118,6 +129,14 @@ export function createTikTokSettingsService(deps) {
       typeof body.scopes === 'string' && body.scopes.trim()
         ? String(body.scopes).trim()
         : current.scopes
+    const nextMessagingScopes =
+      typeof body.messagingScopes === 'string' && body.messagingScopes.trim()
+        ? String(body.messagingScopes).trim()
+        : current.messagingScopes
+    const nextMessagingAuthUrl =
+      typeof body.messagingAuthUrl === 'string'
+        ? String(body.messagingAuthUrl).trim()
+        : current.messagingAuthUrl
     const nextNotes = typeof body.notes === 'string' ? String(body.notes) : current.notes
     const nextSandbox =
       typeof body.sandboxMode === 'boolean' ? body.sandboxMode : current.sandboxMode
@@ -134,6 +153,8 @@ export function createTikTokSettingsService(deps) {
         redirectUri: nextRedirect,
         frontendOrigin: nextFrontendOrigin,
         scopes: nextScopes,
+        messagingScopes: nextMessagingScopes,
+        messagingAuthUrl: nextMessagingAuthUrl,
         sandboxMode: nextSandbox,
         notes: nextNotes,
       },
@@ -145,6 +166,8 @@ export function createTikTokSettingsService(deps) {
         redirectUri: nextRedirect,
         frontendOrigin: nextFrontendOrigin,
         scopes: nextScopes,
+        messagingScopes: nextMessagingScopes,
+        messagingAuthUrl: nextMessagingAuthUrl,
         sandboxMode: nextSandbox,
         notes: nextNotes,
       },
