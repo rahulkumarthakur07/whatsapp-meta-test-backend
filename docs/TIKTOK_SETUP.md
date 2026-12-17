@@ -41,7 +41,7 @@ See `.env.example`:
 
 - `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET`
 - `TIKTOK_WEBHOOK_SKIP_SIGNATURE=1` for local inject without HMAC
-- `LAB_FRONTEND_ORIGIN=http://localhost:5173` (OAuth browser return)
+- `LAB_FRONTEND_ORIGIN=https://yetiwize.com` (fallback OAuth browser return; Connect also sends the live UI origin)
 
 ## API surface
 

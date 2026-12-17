@@ -145,8 +145,10 @@ export async function bootstrapMultiTenant(app, opts) {
     tiktokSettings,
   })
 
-  function frontendRedirect(pathAndQuery) {
-    const origin = String(getFrontendOrigin() || '').replace(/\/$/, '')
+  function frontendRedirect(pathAndQuery, preferredOrigin = '') {
+    const origin = String(preferredOrigin || getFrontendOrigin() || '')
+      .trim()
+      .replace(/\/$/, '')
     if (origin) return `${origin}${pathAndQuery.startsWith('/') ? '' : '/'}${pathAndQuery}`
     return pathAndQuery
   }
@@ -174,14 +176,14 @@ export async function bootstrapMultiTenant(app, opts) {
           tiktok: 'error',
           message: result.error || 'OAuth failed',
         })
-        return res.redirect(frontendRedirect(`/?${q.toString()}`))
+        return res.redirect(frontendRedirect(`/?${q.toString()}`, result.returnOrigin))
       }
       const q = new URLSearchParams({
         tiktok: 'connected',
         businessId: result.businessId || '',
         openId: result.integration?.openId || '',
       })
-      return res.redirect(frontendRedirect(`/?${q.toString()}`))
+      return res.redirect(frontendRedirect(`/?${q.toString()}`, result.returnOrigin))
     } catch (err) {
       const q = new URLSearchParams({
         tiktok: 'error',

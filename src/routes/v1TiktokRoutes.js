@@ -121,7 +121,11 @@ export function createV1TikTokRouter(deps) {
     if (!gate.ok) return deny(res, gate)
     const biz = await prisma.labBusiness.findUnique({ where: { id: businessId } })
     if (!biz) return res.status(404).json({ ok: false, error: 'Business not found' })
-    const result = await tiktok.startOAuth(businessId)
+    const returnOrigin =
+      String(req.body?.returnOrigin || '').trim() ||
+      String(req.get('X-Lab-Public-Origin') || '').trim() ||
+      String(req.get('Origin') || '').trim()
+    const result = await tiktok.startOAuth(businessId, { returnOrigin })
     if (!result.ok) return res.status(400).json(result)
     res.json(result)
   })

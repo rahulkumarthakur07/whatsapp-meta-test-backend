@@ -23,7 +23,7 @@ import {
 export function createTikTokIntegrationService(deps) {
   const { prisma, crypto: tokenCrypto, settings, getPublicBaseUrl } = deps
 
-  /** @type {Map<string, { businessId: string, redirectUri: string, createdAt: number }>} */
+  /** @type {Map<string, { businessId: string, redirectUri: string, returnOrigin: string, createdAt: number }>} */
   const oauthStates = new Map()
   const STATE_TTL_MS = 15 * 60 * 1000
 
@@ -31,6 +31,24 @@ export function createTikTokIntegrationService(deps) {
     const now = Date.now()
     for (const [key, value] of oauthStates.entries()) {
       if (now - value.createdAt > STATE_TTL_MS) oauthStates.delete(key)
+    }
+  }
+
+  /**
+   * Where the browser should land after TikTok OAuth (lab UI), not the API host.
+   * @param {string} [raw]
+   */
+  function normalizeReturnOrigin(raw) {
+    const value = String(raw || '').trim().replace(/\/$/, '')
+    if (!value) return ''
+    try {
+      const u = new URL(value)
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
+      // Never send users back to the API host as if it were the UI.
+      if (/onrender\.com$/i.test(u.hostname) && /whatsapp-meta-api/i.test(u.hostname)) return ''
+      return u.origin
+    } catch {
+      return ''
     }
   }
 
@@ -109,8 +127,9 @@ export function createTikTokIntegrationService(deps) {
 
   /**
    * @param {string} businessId
+   * @param {{ returnOrigin?: string }} [opts]
    */
-  async function startOAuth(businessId) {
+  async function startOAuth(businessId, opts = {}) {
     pruneStates()
     const bundle = await getConfigBundle()
     if (!bundle.app.clientKey || !bundle.app.clientSecret) {
@@ -119,10 +138,15 @@ export function createTikTokIntegrationService(deps) {
         error: 'TikTok client key/secret missing. Save them under TikTok → App settings first.',
       }
     }
+    const returnOrigin =
+      normalizeReturnOrigin(opts.returnOrigin) ||
+      normalizeReturnOrigin(process.env.LAB_FRONTEND_ORIGIN) ||
+      'http://localhost:5173'
     const state = crypto.randomBytes(24).toString('hex')
     oauthStates.set(state, {
       businessId,
       redirectUri: bundle.redirectUri,
+      returnOrigin,
       createdAt: Date.now(),
     })
     const url = buildAuthorizeUrl({
@@ -137,6 +161,7 @@ export function createTikTokIntegrationService(deps) {
       authorizeUrl: url,
       state,
       redirectUri: bundle.redirectUri,
+      returnOrigin,
       scopes: bundle.app.scopes,
     }
   }
@@ -146,22 +171,29 @@ export function createTikTokIntegrationService(deps) {
    */
   async function completeOAuth(query) {
     pruneStates()
+    const state = String(query.state || '').trim()
+    const pendingEarly = state ? oauthStates.get(state) : null
     if (query.error) {
+      if (pendingEarly) oauthStates.delete(state)
       return {
         ok: false,
         error: query.error_description || query.error || 'TikTok authorization denied',
+        returnOrigin: pendingEarly?.returnOrigin || '',
       }
     }
     const code = String(query.code || '').trim()
-    const state = String(query.state || '').trim()
-    if (!code || !state) return { ok: false, error: 'code and state are required' }
+    if (!code || !state) return { ok: false, error: 'code and state are required', returnOrigin: '' }
     const pending = oauthStates.get(state)
     oauthStates.delete(state)
-    if (!pending) return { ok: false, error: 'Invalid or expired OAuth state' }
+    if (!pending) return { ok: false, error: 'Invalid or expired OAuth state', returnOrigin: '' }
 
     const app = await settings.get()
     if (!app.clientKey || !app.clientSecret) {
-      return { ok: false, error: 'TikTok client credentials not configured' }
+      return {
+        ok: false,
+        error: 'TikTok client credentials not configured',
+        returnOrigin: pending.returnOrigin || '',
+      }
     }
 
     const token = await exchangeCodeForToken({
@@ -171,7 +203,12 @@ export function createTikTokIntegrationService(deps) {
       redirectUri: pending.redirectUri,
     })
     if (!token.ok || !token.accessToken || !token.openId) {
-      return { ok: false, error: token.error || 'Token exchange failed', raw: token.raw }
+      return {
+        ok: false,
+        error: token.error || 'Token exchange failed',
+        raw: token.raw,
+        returnOrigin: pending.returnOrigin || '',
+      }
     }
 
     let profile = null
@@ -237,6 +274,7 @@ export function createTikTokIntegrationService(deps) {
     return {
       ok: true,
       businessId: pending.businessId,
+      returnOrigin: pending.returnOrigin || normalizeReturnOrigin(process.env.LAB_FRONTEND_ORIGIN) || '',
       integration: publicIntegration(row),
       profile,
     }
