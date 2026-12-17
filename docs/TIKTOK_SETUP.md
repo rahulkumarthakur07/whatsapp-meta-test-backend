@@ -24,11 +24,12 @@ Do not change Slotani `backend/` / `frontend/` / `mobileApp/` for this track.
 
 1. Create an app at [TikTok for Developers](https://developers.tiktok.com/doc/getting-started-create-an-app/).
 2. Prefer **Sandbox** while testing.
-3. Add **Login Kit** (Web) with redirect URI:
+3. Add **Login Kit** (Web) with redirect URI (browser only, not for Test event):
    - `{PUBLIC_BASE_URL}/api/v1/integrations/tiktok/oauth/callback`
-4. Set Callback URL (webhooks) to:
+4. Set **Webhook Callback URL** (and run Test event) to:
    - `{PUBLIC_BASE_URL}/api/webhooks/tiktok`
-5. Copy Client key + Client secret into the lab TikTok settings UI.
+   - Wrong: using the OAuth redirect here returns 401/405. Correct path is `/api/webhooks/tiktok`.
+5. Copy Client key + Client secret into the lab TikTok settings UI (secret required before Test event passes signature check).
 6. Scopes (example): `user.info.basic,user.info.profile` (add video scopes when needed).
 7. For DMs: enable Business Messaging on the Business API app, then use **Connect Business Messaging**.
 8. Subscribe DIRECT_MESSAGE webhook (Messaging tab) to:

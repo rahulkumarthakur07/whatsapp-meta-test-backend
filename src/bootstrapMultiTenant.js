@@ -192,6 +192,22 @@ export async function bootstrapMultiTenant(app, opts) {
       return res.redirect(frontendRedirect(`/?${q.toString()}`))
     }
   })
+  // TikTok "Test event" often POSTs here by mistake when OAuth redirect is pasted as webhook URL.
+  // Keep this public so operators get a clear message instead of requireAuth 401.
+  app.post('/api/v1/integrations/tiktok/oauth/callback', (_req, res) => {
+    const base = String(getPublicBaseUrl() || '').replace(/\/$/, '')
+    const loginKit = `${base}/api/webhooks/tiktok`
+    const business = `${base}/api/webhooks/tiktok-business`
+    return res.status(405).json({
+      ok: false,
+      error:
+        'This URL is the OAuth redirect (browser GET only). For TikTok webhook Test event, use the Login Kit or Business Messaging webhook URL.',
+      useInstead: {
+        loginKitWebhook: loginKit,
+        businessMessagingWebhook: business,
+      },
+    })
+  })
 
   // Auth routes first (login/register public); WhatsApp routes require Bearer token.
   app.use('/api/v1', v1Auth)
