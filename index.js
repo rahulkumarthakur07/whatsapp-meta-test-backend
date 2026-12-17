@@ -1727,7 +1727,9 @@ app.get('/api', (_req, res) => {
     healthV1: '/api/v1/health',
     webhook: '/api/webhooks/whatsapp',
     webhookLegacy: '/webhooks/whatsapp',
+    tiktokWebhook: '/api/webhooks/tiktok',
     integrations: '/api/v1/integrations/whatsapp',
+    tiktokIntegrations: '/api/v1/integrations/tiktok',
     businesses: '/api/businesses',
     labBusinesses: '/api/v1/lab/businesses',
   })
@@ -1736,10 +1738,11 @@ app.get('/api', (_req, res) => {
 app.get('/', (_req, res) => {
   res.json({
     service: 'whatsapp-meta-test-backend',
-    note: 'Multi-tenant WhatsApp lab (Prisma). Run whatsapp-meta-test-frontend on :5173. Does not modify Slotani apps.',
+    note: 'Multi-tenant WhatsApp + TikTok lab (Prisma). Run whatsapp-meta-test-frontend on :5173. Does not modify Slotani apps.',
     health: '/api/whatsapp/health',
     healthV1: '/api/v1/health',
     webhook: '/api/webhooks/whatsapp',
+    tiktokWebhook: '/api/webhooks/tiktok',
   })
 })
 
@@ -1748,6 +1751,12 @@ await bootstrapMultiTenant(app, {
   apiVersion: API_VERSION,
   verifyToken: VERIFY_TOKEN,
   port: PORT,
+  getPublicBaseUrl: () => getPublicBase(),
+  getFrontendOrigin: () => {
+    const fromEnv = String(process.env.LAB_FRONTEND_ORIGIN || '').replace(/\/$/, '')
+    if (fromEnv) return fromEnv
+    return 'http://localhost:5173'
+  },
   getMetaApp: () => {
     const pg = playgroundSettings.get()
     return {
@@ -1765,6 +1774,7 @@ await bootstrapMultiTenant(app, {
 
 console.log(`WhatsApp multi-tenant lab listening on http://localhost:${PORT}`)
 console.log(`Webhook: http://localhost:${PORT}/api/webhooks/whatsapp`)
+console.log(`TikTok webhook: http://localhost:${PORT}/api/webhooks/tiktok`)
 console.log(`AI: Inworld chat/TTS · Whisper STT (optional)`)
 console.log(`Legacy JSON businesses: ${businessStore.count()} (${businessStore.connectedCount()} connected)`)
 console.log(`Inworld key: ${inworldApiKey ? 'yes' : 'no'} · Groq Whisper key: ${groqApiKey ? 'yes' : 'no'}`)

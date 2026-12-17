@@ -19,6 +19,7 @@ Production-shaped **multi-tenant WhatsApp Cloud API** lab.
 - `docs/ARCHITECTURE.md` — analysis + plan
 - `docs/IMPLEMENTATION_STATUS.md` — done vs remaining
 - `docs/META_SETUP.md` — Meta console checklist
+- `docs/TIKTOK_SETUP.md` — TikTok Login Kit + webhooks (separate menu)
 
 ## Run
 
@@ -38,6 +39,8 @@ Health: `http://localhost:3001/api/v1/health`
 | `/api/v1/lab/businesses` | Lab tenants + branches |
 | `/api/v1/integrations/whatsapp/connect` | OAuth or manual connect |
 | `/api/v1/whatsapp/conversations` | Shared inbox API |
+| `/api/v1/integrations/tiktok/*` | TikTok Login Kit + events |
+| `/api/webhooks/tiktok` | TikTok webhook callback |
 | `/api/webhooks/whatsapp` | Central Meta webhook |
 
 Frontend: [`whatsapp-meta-test-frontend`](https://github.com/rahulkumarthakur07/whatsapp-meta-test-frontend) → sidebar **Inbox + tenants**.

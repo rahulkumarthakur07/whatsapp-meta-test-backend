@@ -11,6 +11,7 @@ import { createWhatsAppMessagingService } from './services/whatsappMessagingServ
 import { createWebhookProcessor } from './workers/webhookProcessor.js'
 import { createV1WhatsAppRouter } from './routes/v1WhatsappRoutes.js'
 import { createV1AuthRouter } from './routes/v1AuthRoutes.js'
+import { createV1TikTokRouter } from './routes/v1TiktokRoutes.js'
 import { createAuthService } from './auth/authService.js'
 import { createSocketHub } from './realtime/socketHub.js'
 import {
@@ -20,6 +21,12 @@ import {
   getQueueMode,
 } from './queue/jobQueue.js'
 import { verifyMetaSignature, shouldSkipSignatureVerify } from './webhook/signature.js'
+import {
+  verifyTikTokSignature,
+  shouldSkipTikTokSignatureVerify,
+} from './tiktok/signature.js'
+import { createTikTokSettingsService } from './services/tiktokSettingsService.js'
+import { createTikTokIntegrationService } from './services/tiktokIntegrationService.js'
 
 /**
  * @param {import('express').Express} app
@@ -28,6 +35,8 @@ import { verifyMetaSignature, shouldSkipSignatureVerify } from './webhook/signat
  * @param {string} opts.apiVersion
  * @param {string} opts.verifyToken
  * @param {() => { metaAppId: string, metaAppSecret: string }} opts.getMetaApp
+ * @param {() => string} [opts.getPublicBaseUrl]
+ * @param {() => string} [opts.getFrontendOrigin]
  * @param {number} opts.port
  */
 export async function bootstrapMultiTenant(app, opts) {
@@ -41,6 +50,20 @@ export async function bootstrapMultiTenant(app, opts) {
   const onRealtime = (event) => {
     socketHub?.publish(event)
   }
+
+  const getPublicBaseUrl =
+    typeof opts.getPublicBaseUrl === 'function' ? opts.getPublicBaseUrl : () => ''
+  const getFrontendOrigin =
+    typeof opts.getFrontendOrigin === 'function' ? opts.getFrontendOrigin : () => ''
+
+  const tiktokSettings = createTikTokSettingsService({ prisma, crypto })
+  await tiktokSettings.ensureRow()
+  const tiktok = createTikTokIntegrationService({
+    prisma,
+    crypto,
+    settings: tiktokSettings,
+    getPublicBaseUrl,
+  })
 
   const integrations = createWhatsAppIntegrationService({
     prisma,
@@ -116,7 +139,19 @@ export async function bootstrapMultiTenant(app, opts) {
     getMetaApp: opts.getMetaApp,
     verifyToken: opts.verifyToken,
   })
-  // Public health must be registered before the auth-gated WhatsApp router.
+  const v1TikTok = createV1TikTokRouter({
+    prisma,
+    tiktok,
+    tiktokSettings,
+  })
+
+  function frontendRedirect(pathAndQuery) {
+    const origin = String(getFrontendOrigin() || '').replace(/\/$/, '')
+    if (origin) return `${origin}${pathAndQuery.startsWith('/') ? '' : '/'}${pathAndQuery}`
+    return pathAndQuery
+  }
+
+  // Public health + TikTok OAuth callback must be registered before WhatsApp requireAuth.
   app.get('/api/v1/health', (_req, res) => {
     res.json({
       ok: true,
@@ -126,9 +161,41 @@ export async function bootstrapMultiTenant(app, opts) {
       timestamp: new Date().toISOString(),
     })
   })
+  app.get('/api/v1/integrations/tiktok/oauth/callback', async (req, res) => {
+    try {
+      const result = await tiktok.completeOAuth({
+        code: req.query.code,
+        state: req.query.state,
+        error: req.query.error,
+        error_description: req.query.error_description,
+      })
+      if (!result.ok) {
+        const q = new URLSearchParams({
+          tiktok: 'error',
+          message: result.error || 'OAuth failed',
+        })
+        return res.redirect(frontendRedirect(`/?${q.toString()}`))
+      }
+      const q = new URLSearchParams({
+        tiktok: 'connected',
+        businessId: result.businessId || '',
+        openId: result.integration?.openId || '',
+      })
+      return res.redirect(frontendRedirect(`/?${q.toString()}`))
+    } catch (err) {
+      const q = new URLSearchParams({
+        tiktok: 'error',
+        message: err instanceof Error ? err.message : 'OAuth callback failed',
+      })
+      return res.redirect(frontendRedirect(`/?${q.toString()}`))
+    }
+  })
+
   // Auth routes first (login/register public); WhatsApp routes require Bearer token.
   app.use('/api/v1', v1Auth)
   app.use('/api/v1', v1)
+  // TikTok authenticated routes (callback already registered above as public).
+  app.use('/api/v1', v1TikTok)
 
   /**
    * Shared webhook handler (central Meta app — all tenants).
@@ -176,6 +243,62 @@ export async function bootstrapMultiTenant(app, opts) {
   app.get('/webhooks/whatsapp', handleWebhookGet)
   app.post('/webhooks/whatsapp', handleWebhookPost)
 
+  /**
+   * TikTok webhooks (central app callback URL in Developer Portal).
+   * Docs: https://developers.tiktok.com/doc/webhooks-overview
+   */
+  async function handleTikTokWebhookPost(req, res) {
+    const appCfg = await tiktokSettings.get()
+    const skip = shouldSkipTikTokSignatureVerify()
+    if (!skip) {
+      const verified = verifyTikTokSignature(
+        req.rawBody || Buffer.from(''),
+        req.get('TikTok-Signature'),
+        appCfg.clientSecret,
+      )
+      if (!verified.ok) {
+        console.warn('[tiktok-webhook] signature rejected', verified.error)
+        return res.sendStatus(401)
+      }
+    } else if (!appCfg.clientSecret) {
+      console.warn('[tiktok-webhook] TIKTOK_WEBHOOK_SKIP_SIGNATURE=1 — signature not verified')
+    }
+
+    // Ack immediately after signature check (TikTok requires HTTP 200).
+    res.sendStatus(200)
+
+    try {
+      const result = await tiktok.ingestWebhook(req.body || {})
+      if (process.env.TIKTOK_WEBHOOK_DEBUG === '1') {
+        console.log('[tiktok-webhook] ingested', result)
+      }
+      socketHub?.publish({
+        type: 'tiktok_webhook',
+        at: new Date().toISOString(),
+        result,
+      })
+    } catch (err) {
+      console.error(
+        '[tiktok-webhook] ingest failed',
+        err instanceof Error ? err.message : err,
+      )
+    }
+  }
+
+  app.post('/api/webhooks/tiktok', handleTikTokWebhookPost)
+  app.post('/webhooks/tiktok', handleTikTokWebhookPost)
+  // Health/ping for operators pasting the callback URL
+  app.get('/api/webhooks/tiktok', (_req, res) => {
+    res.json({
+      ok: true,
+      channel: 'tiktok',
+      note: 'Register this HTTPS URL as the Callback URL in TikTok Developer Portal. TikTok sends POST events only.',
+    })
+  })
+  app.get('/webhooks/tiktok', (_req, res) => {
+    res.json({ ok: true, channel: 'tiktok', alias: true })
+  })
+
   const server = http.createServer(app)
   socketHub = createSocketHub(server)
 
@@ -185,13 +308,17 @@ export async function bootstrapMultiTenant(app, opts) {
 
   console.log(`[multi-tenant] Prisma + Socket.IO + queue(${getQueueMode()}) ready`)
   console.log(`[multi-tenant] Webhooks: /api/webhooks/whatsapp and /webhooks/whatsapp`)
+  console.log(`[multi-tenant] TikTok webhooks: /api/webhooks/tiktok and /webhooks/tiktok`)
   console.log(`[multi-tenant] API: /api/v1/integrations/whatsapp`)
+  console.log(`[multi-tenant] TikTok API: /api/v1/integrations/tiktok`)
 
   return {
     server,
     prisma,
     integrations,
     messaging,
+    tiktok,
+    tiktokSettings,
     socketHub,
     enqueueJob,
   }

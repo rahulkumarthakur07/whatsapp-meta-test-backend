@@ -69,13 +69,14 @@ model LabBusiness {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users         LabUser[]
-  branches      LabBranch[]
-  staff         LabStaff[]
-  integrations  WhatsAppIntegration[]
-  contacts      WhatsAppContact[]
-  conversations WhatsAppConversation[]
-  automations   WhatsAppAutomation[]
+  users              LabUser[]
+  branches           LabBranch[]
+  staff              LabStaff[]
+  integrations       WhatsAppIntegration[]
+  contacts           WhatsAppContact[]
+  conversations      WhatsAppConversation[]
+  automations        WhatsAppAutomation[]
+  tiktokIntegrations TikTokIntegration[]
 }
 
 /// Lab branch — mirrors Slotani BusinessBranch (e.g. Durbar Marg).
@@ -308,4 +309,76 @@ model WhatsAppAutomation {
 
   @@index([businessId, enabled])
   @@index([branchId])
+}
+
+/// Singleton TikTok Login Kit / Content Posting app credentials (lab only).
+model TikTokAppConfig {
+  id                 String   @id @default("default")
+  clientKey          String   @default("")
+  clientSecretEnc    String   @default("")
+  clientSecretIv     String   @default("")
+  clientSecretTag    String   @default("")
+  /// Optional override; empty = {publicBase}/api/v1/integrations/tiktok/oauth/callback
+  redirectUri        String   @default("")
+  /// Comma-separated Login Kit scopes
+  scopes             String   @default("user.info.basic,user.info.profile")
+  /// Sandbox vs production note for operators (does not change TikTok APIs by itself)
+  sandboxMode        Boolean  @default(true)
+  notes              String   @default("") @db.Text
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// Per-tenant TikTok user connection (Login Kit open_id + encrypted tokens).
+model TikTokIntegration {
+  id                 String    @id @default(cuid())
+  businessId         String
+  business           LabBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  openId             String
+  unionId            String?
+  displayName        String?
+  username           String?
+  avatarUrl          String?
+  accessTokenEnc     String
+  accessTokenIv      String
+  accessTokenTag     String
+  refreshTokenEnc    String    @default("")
+  refreshTokenIv     String    @default("")
+  refreshTokenTag    String    @default("")
+  scopes             String    @default("")
+  tokenExpiresAt     DateTime?
+  refreshExpiresAt   DateTime?
+  /// CONNECTED | NEEDS_REAUTH | DISCONNECTED | ERROR
+  status             String    @default("CONNECTED")
+  lastError          String?
+  profileJson        String?   @db.Text
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  webhookEvents TikTokWebhookEvent[]
+
+  @@unique([businessId, openId])
+  @@index([openId])
+  @@index([businessId, status])
+}
+
+model TikTokWebhookEvent {
+  id               String    @id @default(cuid())
+  dedupeKey        String    @unique
+  integrationId    String?
+  integration      TikTokIntegration? @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  eventType        String
+  clientKey        String?
+  userOpenId       String?
+  rawPayload       String    @db.Text
+  /// RECEIVED | PROCESSING | DONE | FAILED
+  processingStatus String    @default("RECEIVED")
+  errorInfo        String?
+  receivedAt       DateTime  @default(now())
+  processedAt      DateTime?
+
+  @@index([processingStatus, receivedAt])
+  @@index([integrationId])
+  @@index([userOpenId])
+  @@index([eventType, receivedAt])
 }
