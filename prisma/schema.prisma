@@ -320,6 +320,8 @@ model TikTokAppConfig {
   clientSecretTag    String   @default("")
   /// Optional override; empty = {publicBase}/api/v1/integrations/tiktok/oauth/callback
   redirectUri        String   @default("")
+  /// Lab UI origin after OAuth (e.g. https://yetiwize.com). Empty = use request origin / LAB_FRONTEND_ORIGIN.
+  frontendOrigin     String   @default("")
   /// Comma-separated Login Kit scopes
   scopes             String   @default("user.info.basic,user.info.profile")
   /// Sandbox vs production note for operators (does not change TikTok APIs by itself)

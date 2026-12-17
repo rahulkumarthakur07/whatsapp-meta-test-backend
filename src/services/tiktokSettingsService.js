@@ -41,11 +41,24 @@ export function createTikTokSettingsService(deps) {
         clientSecretIv: secret.iv,
         clientSecretTag: secret.tag,
         redirectUri: String(process.env.TIKTOK_REDIRECT_URI || '').trim(),
+        frontendOrigin: String(process.env.LAB_FRONTEND_ORIGIN || '').trim().replace(/\/$/, ''),
         scopes: String(process.env.TIKTOK_SCOPES || 'user.info.basic,user.info.profile').trim(),
         sandboxMode: String(process.env.TIKTOK_SANDBOX_MODE || '1').trim() !== '0',
         notes: '',
       },
     })
+  }
+
+  function normalizeOrigin(raw) {
+    const value = String(raw || '').trim().replace(/\/$/, '')
+    if (!value) return ''
+    try {
+      const u = new URL(value)
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
+      return u.origin
+    } catch {
+      return ''
+    }
   }
 
   async function get() {
@@ -54,6 +67,7 @@ export function createTikTokSettingsService(deps) {
       clientKey: row.clientKey || '',
       clientSecret: decryptSecret(row.clientSecretEnc, row.clientSecretIv, row.clientSecretTag),
       redirectUri: row.redirectUri || '',
+      frontendOrigin: normalizeOrigin(row.frontendOrigin || process.env.LAB_FRONTEND_ORIGIN || ''),
       scopes: row.scopes || 'user.info.basic,user.info.profile',
       sandboxMode: row.sandboxMode !== false,
       notes: row.notes || '',
@@ -74,6 +88,7 @@ export function createTikTokSettingsService(deps) {
       hasClientSecret: Boolean(s.clientSecret),
       clientSecretMasked: maskSecret(s.clientSecret),
       redirectUri: s.redirectUri,
+      frontendOrigin: s.frontendOrigin,
       scopes: s.scopes,
       sandboxMode: s.sandboxMode,
       notes: s.notes,
@@ -95,6 +110,10 @@ export function createTikTokSettingsService(deps) {
     if (body.clearClientSecret === true) nextSecret = ''
     const nextRedirect =
       typeof body.redirectUri === 'string' ? String(body.redirectUri).trim() : current.redirectUri
+    const nextFrontendOrigin =
+      typeof body.frontendOrigin === 'string'
+        ? normalizeOrigin(body.frontendOrigin)
+        : current.frontendOrigin
     const nextScopes =
       typeof body.scopes === 'string' && body.scopes.trim()
         ? String(body.scopes).trim()
@@ -113,6 +132,7 @@ export function createTikTokSettingsService(deps) {
         clientSecretIv: secret.iv,
         clientSecretTag: secret.tag,
         redirectUri: nextRedirect,
+        frontendOrigin: nextFrontendOrigin,
         scopes: nextScopes,
         sandboxMode: nextSandbox,
         notes: nextNotes,
@@ -123,6 +143,7 @@ export function createTikTokSettingsService(deps) {
         clientSecretIv: secret.iv,
         clientSecretTag: secret.tag,
         redirectUri: nextRedirect,
+        frontendOrigin: nextFrontendOrigin,
         scopes: nextScopes,
         sandboxMode: nextSandbox,
         notes: nextNotes,

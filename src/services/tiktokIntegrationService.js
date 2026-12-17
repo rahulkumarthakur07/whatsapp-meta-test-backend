@@ -138,7 +138,9 @@ export function createTikTokIntegrationService(deps) {
         error: 'TikTok client key/secret missing. Save them under TikTok → App settings first.',
       }
     }
+    const savedOrigin = normalizeReturnOrigin(bundle.app.frontendOrigin)
     const returnOrigin =
+      savedOrigin ||
       normalizeReturnOrigin(opts.returnOrigin) ||
       normalizeReturnOrigin(process.env.LAB_FRONTEND_ORIGIN) ||
       'http://localhost:5173'
