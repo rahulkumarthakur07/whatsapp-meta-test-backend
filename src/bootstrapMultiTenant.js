@@ -268,6 +268,9 @@ export async function bootstrapMultiTenant(app, opts) {
   async function handleTikTokWebhookPost(req, res) {
     const appCfg = await tiktokSettings.get()
     const skip = shouldSkipTikTokSignatureVerify()
+    // Lab/sandbox: portal "Test URL" may omit TikTok-Signature, or secret may not be saved yet.
+    // Still ack HTTP 200 so TikTok can enable/save the callback. Real signature mismatches still 401.
+    const sandboxSoft = appCfg.sandboxMode !== false
     if (!skip) {
       const verified = verifyTikTokSignature(
         req.rawBody || Buffer.from(''),
@@ -275,8 +278,15 @@ export async function bootstrapMultiTenant(app, opts) {
         appCfg.clientSecret,
       )
       if (!verified.ok) {
-        console.warn('[tiktok-webhook] signature rejected', verified.error)
-        return res.sendStatus(401)
+        const softOk =
+          sandboxSoft &&
+          (verified.error === 'TikTok client secret not configured' ||
+            verified.error === 'Missing TikTok-Signature header')
+        if (!softOk) {
+          console.warn('[tiktok-webhook] signature rejected', verified.error)
+          return res.sendStatus(401)
+        }
+        console.warn('[tiktok-webhook] sandbox soft-accept:', verified.error)
       }
     } else if (!appCfg.clientSecret) {
       console.warn('[tiktok-webhook] TIKTOK_WEBHOOK_SKIP_SIGNATURE=1 — signature not verified')

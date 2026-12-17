@@ -29,7 +29,10 @@ Do not change Slotani `backend/` / `frontend/` / `mobileApp/` for this track.
 4. Set **Webhook Callback URL** (and run Test event) to:
    - `{PUBLIC_BASE_URL}/api/webhooks/tiktok`
    - Wrong: using the OAuth redirect here returns 401/405. Correct path is `/api/webhooks/tiktok`.
-5. Copy Client key + Client secret into the lab TikTok settings UI (secret required before Test event passes signature check).
+   - **Test URL stays grey/disabled until you type/paste a valid HTTPS callback into the Webhooks field.** Then click Test URL → Send → Save changes.
+5. Copy Client key + Client secret into the lab TikTok settings UI.
+   - Sandbox lab soft-accepts missing signature/secret so portal Test URL can return 200 while you finish setup.
+   - Still save the real client secret for production-style signed webhooks.
 6. Scopes (example): `user.info.basic,user.info.profile` (add video scopes when needed).
 7. For DMs: enable Business Messaging on the Business API app, then use **Connect Business Messaging**.
 8. Subscribe DIRECT_MESSAGE webhook (Messaging tab) to:
